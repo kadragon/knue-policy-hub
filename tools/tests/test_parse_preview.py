@@ -63,23 +63,16 @@ def parser_page(page, monkeypatch):
     return page
 
 
-def test_incomplete_preview_uses_official_hwp(parser_page, monkeypatch):
+def test_incomplete_preview_uses_official_hwp(parser_page, hwp_download, monkeypatch):
     page = parser_page
     monkeypatch.setattr(parse_preview, "CONTENT_LOAD_TIMEOUT_MS", 100)
     monkeypatch.setattr(parse_preview, "POST_LOAD_WAIT_MS", 0)
     monkeypatch.setattr(type(page), "goto", lambda self, *a, **kw: self.set_content(
         '<iframe id="innerWrap" srcdoc="<div id=content_body>Partial</div>"></iframe>'
     ))
-    calls = []
-
-    def recover(recovery_page, file_no):
-        calls.append(file_no)
-        return ["Official title", "Last article"]
-
-    monkeypatch.setattr(parse_preview, "_recover_hwp", recover, raising=False)
     result = parse_preview.parse_preview(1598)
-    assert result.markdown == "Official title\nLast article\n"
-    assert calls == [1598]
+    assert result.markdown == "Official title\n| Header |\n|---|\n| Final cell |\nLast article\n"
+    assert hwp_download["urls"] == [parse_preview.DOWNLOAD_URL.format(file_no=1598)]
 
 
 def test_complete_preview_does_not_download_hwp(parser_page, monkeypatch):
@@ -146,9 +139,9 @@ def hwp_download(page, monkeypatch):
 
 
 def test_hwp_recovery_preserves_final_table_and_article(page, hwp_download):
-    lines = parse_preview._recover_hwp(page, 1598)
-    assert "| Final cell |" in lines
-    assert lines[-1] == "Last article"
+    markdown = parse_preview._recover_hwp(page, 1598)
+    assert "| Final cell |" in markdown.splitlines()
+    assert markdown.endswith("Last article\n")
     assert hwp_download["urls"] == [parse_preview.DOWNLOAD_URL.format(file_no=1598)]
     assert hwp_download["disposed"]
     assert len(page.context.pages) == 1
@@ -194,8 +187,8 @@ def test_converter_rejects_invalid_compound_file(tmp_path):
 def test_hwp_prose_spacing_does_not_invent_tables(page, hwp_download):
     hwp_download["html"] = "<body><p>First sentence  revision.</p><p>Last sentence  revision.</p></body>"
     hwp_download["paragraphs"] = ["First sentence  revision.", "Last sentence  revision."]
-    lines = parse_preview._recover_hwp(page, 1598)
-    assert parse_preview.convert_to_markdown(lines) == "First sentence revision.\nLast sentence revision.\n"
+    markdown = parse_preview._recover_hwp(page, 1598)
+    assert markdown == "First sentence revision.\nLast sentence revision.\n"
 
 
 def test_missing_short_paragraphs_cannot_reuse_long_paragraph_text():
@@ -206,7 +199,7 @@ def test_missing_short_paragraphs_cannot_reuse_long_paragraph_text():
 def test_hwp_table_bullets_keep_their_source_form(page, hwp_download):
     hwp_download["html"] = "<body><table><tr><td>□ 신청</td></tr><tr><td>완료</td></tr></table></body>"
     hwp_download["paragraphs"] = ["□ 신청", "완료"]
-    assert "| □ 신청 |" in parse_preview._recover_hwp(page, 1598)
+    assert "| □ 신청 |" in parse_preview._recover_hwp(page, 1598).splitlines()
 
 
 def test_repeated_numeric_paragraphs_preserve_boundaries():
@@ -216,7 +209,7 @@ def test_repeated_numeric_paragraphs_preserve_boundaries():
 def test_html_numeric_paragraphs_preserve_boundaries(page, hwp_download):
     hwp_download["html"] = "<body><p>121</p><p>212</p><p>121</p></body>"
     hwp_download["paragraphs"] = ["121", "212", "121"]
-    assert parse_preview._recover_hwp(page, 1598) == ["121", "212", "121"]
+    assert parse_preview._recover_hwp(page, 1598) == "121\n212\n121\n"
 
 
 def test_adjacent_paragraphs_cannot_prove_a_missing_combined_paragraph():
@@ -227,4 +220,4 @@ def test_adjacent_paragraphs_cannot_prove_a_missing_combined_paragraph():
 def test_hwp_explicit_line_breaks_preserve_source_units(page, hwp_download):
     hwp_download["html"] = "<body><p>First clause\nSecond clause</p></body>"
     hwp_download["paragraphs"] = ["First clause", "Second clause"]
-    assert parse_preview._recover_hwp(page, 1598) == ["First clause", "Second clause"]
+    assert parse_preview._recover_hwp(page, 1598) == "First clause\nSecond clause\n"

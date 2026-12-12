@@ -123,7 +123,7 @@ def _verify_hwp_text(paragraphs: list[str], text: str, *, markdown: bool = False
                 raise RuntimeError("HWP source text missing from recovered content")
 
 
-def _recover_hwp(page, file_no: int) -> list[str]:
+def _recover_hwp(page, file_no: int) -> str:
     """Recover only from the official download for the same file number."""
     response = page.request.get(DOWNLOAD_URL.format(file_no=file_no), timeout=NAVIGATE_TIMEOUT_MS)
     try:
@@ -167,8 +167,9 @@ def _recover_hwp(page, file_no: int) -> list[str]:
         # HWP character runs can contain doubled spaces inside ordinary prose.
         # Only DOM tables carry column structure; suppress the RAW spacing heuristic.
         lines = [re.sub(r"\s+", " ", line).strip() for line in text.splitlines() if line.strip()]
-        _verify_hwp_text(recovered["paragraphs"], convert_to_markdown(lines), markdown=True)
-        return lines
+        markdown = convert_to_markdown(lines)
+        _verify_hwp_text(recovered["paragraphs"], markdown, markdown=True)
+        return markdown
     finally:
         recovery_context.close()
 
@@ -263,9 +264,8 @@ def parse_preview(file_no: int, headless: bool = True) -> ParseResult:
             try:
                 _wait_for_completion(page)
             except PlaywrightTimeoutError:
-                lines = _recover_hwp(page, file_no)
-            else:
-                lines = _extract_lines(page, file_no=file_no)
+                return ParseResult(file_no=file_no, markdown=_recover_hwp(page, file_no))
+            lines = _extract_lines(page, file_no=file_no)
         finally:
             browser.close()
     if not lines:
