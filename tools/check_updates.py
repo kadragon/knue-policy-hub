@@ -67,8 +67,8 @@ def fetch_web_regulations(source_url: str) -> dict[int, str]:
     return results
 
 
-def warn_duplicate_titles(web: dict[int, str]) -> dict[str, list[int]]:
-    """같은 이름으로 노출된 fileNo 를 경고한다.
+def duplicate_titles(web: dict[int, str]) -> dict[str, list[int]]:
+    """Group file numbers that share a website title.
 
     웹 목록의 `title` 속성이 앞 항목 이름으로 잘못 붙는 사례가 있다(예: fileNo
     1596 은 실제로는 「교수회 규정」이지만 title 은 「교수회평의회 규정」).
@@ -79,14 +79,16 @@ def warn_duplicate_titles(web: dict[int, str]) -> dict[str, list[int]]:
     for fno, name in web.items():
         by_name[name].append(fno)
 
-    dups = {n: sorted(f) for n, f in by_name.items() if len(f) > 1}
+    return {n: sorted(f) for n, f in by_name.items() if len(f) > 1}
+
+
+def warn_duplicate_titles(dups: dict[str, list[int]]) -> None:
     for name, fnos in sorted(dups.items()):
         print(
             f"경고: '{name}' 이 fileNo {fnos} 로 중복 노출됨 — "
             "웹 목록 title 오류 가능. parse_preview.py 로 실제 규정명 확인 필요.",
             file=sys.stderr,
         )
-    return dups
 
 
 def compare(
@@ -111,7 +113,7 @@ def compare(
 
     # 이름 기준으로 변경 감지: 저장된 이름이 새 fileNo에 매핑되었는지 확인
     web_by_name: dict[str, int] = {name: fno for fno, name in web.items()}
-    ambiguous_names = {name for name, count in collections.Counter(web.values()).items() if count > 1}
+    ambiguous_names = duplicate_titles(web)
     changed: list[dict] = []
     actually_new: list[dict] = []
     actually_removed: list[dict] = []
@@ -352,9 +354,6 @@ def apply_updates(
     data["last_checked"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     save_regulations(data)
 
-    total = len(changed) + len(new) + len(removed)
-    print(f"regulations.json 업데이트 완료 ({total}건 반영)")
-
 
 def main() -> None:
     parser = argparse.ArgumentParser(
@@ -401,16 +400,15 @@ def main() -> None:
         )
         sys.exit(1)
 
-    duplicate_titles = warn_duplicate_titles(web)
-
+    duplicates = duplicate_titles(web)
+    warn_duplicate_titles(duplicates)
     changed, new, removed = compare(stored, web)
 
     revised: list[dict] = []
     revision_unknown: list[dict] = []
     if args.check_revisions:
-        # fileNo 변경분은 마크다운을 어차피 새로 받아야 하므로 대조에서 제외한다.
-        changed_fnos = {c["new_file_no"] for c in changed}
-        targets = [r for r in stored if r["file_no"] not in changed_fnos]
+        # Only retained file numbers have both a local copy and a current preview.
+        targets = [r for r in stored if r["file_no"] in web]
         revised, revision_unknown = check_revisions(targets, max(1, args.workers))
 
     if args.json_output:
@@ -420,20 +418,20 @@ def main() -> None:
             removed,
             len(web),
             len(stored),
-            duplicate_titles,
+            duplicates,
             revised,
             revision_unknown,
         )
     else:
         print_text_report(changed, new, removed, len(web), len(stored))
         if args.check_revisions:
-            print_revision_report(revised, revision_unknown, len(stored) - len(changed))
+            print_revision_report(revised, revision_unknown, len(targets))
 
-    if args.update:
-        if changed or new or removed:
-            apply_updates(data, changed, new, removed)
-        else:
-            print("변경 사항 없음")
+    if args.update and (changed or new or removed):
+        apply_updates(data, changed, new, removed)
+        if not args.json_output:
+            total = len(changed) + len(new) + len(removed)
+            print(f"regulations.json 업데이트 완료 ({total}건 반영)")
 
 
 if __name__ == "__main__":

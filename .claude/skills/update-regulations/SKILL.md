@@ -54,7 +54,7 @@ gh issue list --label regulation-update --state open --limit 200 \
 삭제 → 변경 → 신규 순으로 처리(의존성 최소화).
 
 > **중요 — regulations.json 선(先)갱신 상태**  
-> 이슈를 만드는 주간 워크플로(`check-regulation-updates.yml`)는 이슈 생성 **직후** `tools/check_updates.py --update` 를 돌려 `tools/regulations.json` 을 이미 갱신하고 커밋한다. 따라서 이 스킬이 실행될 시점에는:  
+> The weekly workflow runs `check_updates.py --json --update` once, creates issues from the report and pushes the matching index only after issue creation succeeds. Check that the workflow completed successfully before processing its issues.
 > - **변경 이슈**: 엔트리의 `file_no` 는 이미 `새 fileNo` 로 바뀌어 있다(그 외 필드 `name`/`section`/`local_path` 는 유지). 마크다운 파일만 아직 구버전이다.  
 > - **신규 이슈**: 엔트리가 이미 추가돼 있으며 `section=""`, `domain=""`, `audience=[]`, `local_path=null`. 마크다운 파일은 없다. 이 스킬이 `section`/`domain`/`audience` 를 결정해 채우고 파일을 생성한다.  
 > - **삭제 이슈**: 엔트리는 이미 제거됐다. 마크다운 파일만 남아 있을 수 있다. 이슈 body 의 `규정명 + 분류` 로 `규정/<section>/<name>.md` 를 역산해 삭제한다.
@@ -141,12 +141,18 @@ PR/이슈 닫기는 수동. 커밋 메시지에 `closes #N` 이 있어 PR 머지
 
 ## 품질 점검
 
-`reformat_regulation.py` 종료 후 메인 에이전트가 `<DEST_PATH>` 를 Read 로 확인:
-- 첫 줄이 `# <REG_NAME>` 으로 시작
-- 파일 길이 500자 이상
-- `## ` 헤더 최소 1개
+After reformatting, check the generated Markdown before editing the index or committing.
+Use the repository-relative destination and verified regulation name. Registered paths
+use the indexed name and optional official title.
 
-셋 중 하나라도 실패하면 해당 이슈는 "failed — 재정렬 출력 품질 미달" 로 표시하고 다음과 같이 원복한 뒤 다음 이슈로 진행:
+```bash
+uv run --project tools python tools/check_quality.py --candidate "$DEST" "<name>"
+```
+
+Run the full `uv run --project tools python tools/check_quality.py` after processing the
+batch to validate all index entries, including newly assigned tags. Report any failures.
+
+If the candidate check fails, mark that issue as failed and undo only its generated file:
 - 변경 이슈: `git restore -- "<DEST_PATH>"` (이전 버전 복원)
 - 신규 이슈: `rm -- "<DEST_PATH>"` (git 에 추적 이력 없음)
 

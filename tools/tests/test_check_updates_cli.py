@@ -30,6 +30,7 @@ def cli(tmp_path, monkeypatch):
     state = {"web": {r["file_no"]: r["name"] for r in records}, "status": 200}
 
     def respond(request):
+        state["requests"] = state.get("requests", 0) + 1
         assert str(request.url) == source_url
         if state.get("timeout"):
             raise httpx.ReadTimeout("Simulated timeout", request=request)
@@ -131,3 +132,36 @@ def test_duplicate_titles_warn_on_stderr_and_do_not_replace_local_entry(cli, cap
     assert "중복 노출" in captured.err
     run("--update")
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("changed", [True, False])
+def test_json_update_uses_one_listing(cli, capsys, changed):
+    path, _, state, run = cli
+    before = path.read_bytes()
+    if changed:
+        state["web"][101] = state["web"].pop(1)
+    run("--json", "--update")
+    report = json.loads(capsys.readouterr().out)
+    assert state["requests"] == 1
+    if changed:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        assert saved["regulations"][0]["file_no"] == report["changed"][0]["new_file_no"] == 101
+    else:
+        assert not report["changed"]
+        assert path.read_bytes() == before
+
+
+def test_revision_targets(cli, monkeypatch, capsys):
+    _, data, state, run = cli
+    state["web"][101] = state["web"].pop(1)
+    del state["web"][2]
+    state["web"][102] = "신규 규정"
+    expected = data["regulations"][2:]
+
+    def check(rows, workers):
+        assert rows == expected
+        return [], []
+
+    monkeypatch.setattr(check_updates, "check_revisions", check)
+    run("--check-revisions")
+    assert f"개정일자 대조: {len(expected)}건 검사" in capsys.readouterr().out

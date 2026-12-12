@@ -2,6 +2,7 @@
 
 Usage:
   python check_quality.py                    # full check (all files)
+  python check_quality.py --candidate FILE NAME  # generated Markdown only
   python check_quality.py --files a.md b.md # check specific files only (PR mode)
 """
 
@@ -47,16 +48,21 @@ def ok(msg: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--candidate", nargs=2, metavar=("FILE", "NAME"),
+        help="Check a generated Markdown file before committing its index entry.",
+    )
+    modes.add_argument(
         "--files",
         nargs="*",
         metavar="FILE",
-        help="Check only these files (repo-relative paths). Skips JSON integrity check.",
+        help="Check only these files (repo-relative paths). Also checks index integrity.",
     )
-    parser.add_argument(
+    modes.add_argument(
         "--files-from",
         metavar="PATH",
-        help="Newline-separated file list (repo-relative). Skips JSON integrity check.",
+        help="Newline-separated file list (repo-relative). Also checks index integrity.",
     )
     args = parser.parse_args()
     file_list: list[str] | None = None
@@ -76,6 +82,14 @@ def main() -> None:
         for r in regulations
         if r.get("local_path")
     }
+    if args.candidate:
+        filename, name = args.candidate
+        path = ROOT / filename
+        name, official_name = path_to_name.get(path, (name, None))
+        if _check_md_file(path, name, ROOT, official_name):
+            sys.exit(1)
+        return
+
     registered_paths: set[Path] = set(path_to_name.keys())
 
     # JSON 무결성(=taxonomy 태그 검증)은 규정 md 변경 여부와 무관하므로
