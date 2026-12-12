@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -37,3 +38,21 @@ def test_clean_file_passes(tmp_path):
 def test_unnormalized_area_unit_fails(tmp_path, unit):
     assert _check(tmp_path, f"면적은 25{unit}로 한다.\n")
     assert any("면적 단위" in e for e in check_quality.ERRORS)
+
+
+@pytest.mark.parametrize("extra", ["", "면적 10m2"])
+def test_candidate_quality(tmp_path, monkeypatch, extra):
+    path = tmp_path / "new.md"
+    path.write_text(BODY + extra, encoding="utf-8")
+    index = tmp_path / "regulations.json"
+    index.write_text(json.dumps({"regulations": [{"name": NAME, "local_path": None}]}))
+    monkeypatch.setattr(check_quality, "REGULATIONS_JSON", index)
+    monkeypatch.setattr(check_quality, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["check_quality.py", "--candidate", "new.md", NAME])
+    if extra:
+        with pytest.raises(SystemExit) as error:
+            check_quality.main()
+        assert error.value.code == 1
+        assert any("면적 단위" in e for e in check_quality.ERRORS)
+    else:
+        check_quality.main()

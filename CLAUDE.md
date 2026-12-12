@@ -86,7 +86,7 @@ compares the latest date in each preview body against the local markdown to catc
 parses every preview with Playwright (~10 min), so it is opt-in and not part of the CI job —
 run it periodically by hand.
 
-The CI workflow (`check-regulation-updates.yml`, runs Monday 00:00 UTC) creates issues **and** immediately runs `check_updates.py --update` to pre-update `regulations.json`. By the time the skill processes issues, `regulations.json` already has updated `file_no` values — only the markdown files and `section`/`local_path` fields remain to be filled in by the skill.
+The CI workflow (`check-regulation-updates.yml`, runs Monday 00:00 UTC) runs `check_updates.py --json --update` once, creates issues from that report, then pushes the matching index only after issue creation succeeds. By the time the skill processes issues, `regulations.json` already has updated `file_no` values — only the markdown files and `section`/`local_path` fields remain to be filled in by the skill.
 
 ### Regulation File Format
 
@@ -115,7 +115,11 @@ no U+2024) — read it rather than restating thresholds here.
 | `tools/taxonomy.py` | `domain`/`audience` allowed-value vocabulary (SSOT) |
 | `tools/check_quality.py` | JSON integrity + taxonomy + markdown quality gate + agent-prompt axis sync (CI) |
 
-`check_quality.py` has two modes: PR mode (`--files`/`--files-from`, what CI runs on pull
+`check_quality.py --candidate FILE NAME` checks one generated file before its index
+entry is complete. It uses the registered title and optional official name when available.
+Run the full check after the batch to validate the index and taxonomy.
+
+PR mode (`--files`/`--files-from`, what CI runs on pull
 requests) checks only the listed markdown files. Whole-repo checks — JSON integrity, taxonomy,
 agent-prompt axis sync — must be called *outside* the `if not pr_mode:` branch, or they never
 run in CI at all.
