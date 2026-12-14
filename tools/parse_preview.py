@@ -9,19 +9,23 @@ URL 규칙: https://www.knue.ac.kr/www/previewMenuCntFile.do?key=392&fileNo={fil
 from __future__ import annotations
 
 import argparse
+import json
+import subprocess
+from collections import Counter
+from tempfile import TemporaryDirectory
 import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from playwright.sync_api import Error as PlaywrightError, sync_playwright
+from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 PREVIEW_URL = "https://www.knue.ac.kr/www/previewMenuCntFile.do?key=392&fileNo={file_no}"
+DOWNLOAD_URL = "https://www.knue.ac.kr/downloadContentsFile.do?key=392&fileNo={file_no}"
+HWP_CONVERT_TIMEOUT_SECONDS = 120
 NAVIGATE_TIMEOUT_MS = 30_000
 POST_LOAD_WAIT_MS = 5_000
-MAX_SCROLL_PX = 100_000
-SCROLL_STEP_PX = 800
-STABLE_CONTENT_STREAK = 8  # consecutive same content-length readings before declaring done
+CONTENT_LOAD_TIMEOUT_MS = 60_000
 
 FULLWIDTH_DIGITS = "０１２３４５６７８９"
 H2_PREFIX_RE = re.compile(rf"^[{FULLWIDTH_DIGITS}]+\s+")
@@ -31,8 +35,15 @@ BULLET_RE = re.compile(r"^[ㆍ‣○□]\s*")
 TABLE_SPLIT_RE = re.compile(r"\s{2,}")
 
 # The DOM → text/table extractor lives in its own file so tests can run it against local
-# HTML fixtures (tools/tests/test_extract_body.py). It evaluates to (root) => string.
+# HTML fixtures (tools/tests/test_extract_body.py).
 EXTRACT_BODY_JS = (Path(__file__).resolve().parent / "extract_body.js").read_text(encoding="utf-8")
+
+# Exact first-row label pieces verified in the finance preview (fileNo 1693).
+# Evidence and extension rules: docs/table-parser-followups.md. Never infer these
+# corrections from cell width or apply them to unrelated source documents.
+CONFIRMED_WRAPPED_HEADERS = {
+    1693: [["입학인재", "관리과"]],
+}
 
 _TBL_START = "<<<TBL>>>"
 _TBL_END = "<<</TBL>>>"
@@ -44,7 +55,7 @@ class ParseResult:
     markdown: str
 
 
-def _extract_lines(page) -> list[str]:
+def _extract_lines(page, file_no: int | None = None) -> list[str]:
     """iframe#innerWrap > #content_body 에서 줄 배열을 뽑는다.
 
     innerText 는 요소의 layout 범위(overflow 등)에 의존하므로 대신 DOM 을 직접
@@ -55,7 +66,7 @@ def _extract_lines(page) -> list[str]:
     convert_to_markdown() 에서 그대로 통과시킨다.
     """
     text: str = page.evaluate(
-        f"""() => {{
+        f"""(confirmedLabels) => {{
             const extractBody = {EXTRACT_BODY_JS};
             const iframe = document.querySelector('iframe#innerWrap');
             if (!iframe) return '';
@@ -63,53 +74,104 @@ def _extract_lines(page) -> list[str]:
             if (!doc) return '';
             const body = doc.querySelector('#content_body');
             if (!body) return '';
-            return extractBody(body);
-        }}"""
+            return extractBody(body, confirmedLabels);
+        }}""",
+        CONFIRMED_WRAPPED_HEADERS.get(file_no, []),
     )
     return [line.strip() for line in text.splitlines() if line.strip()]
 
 
-def _scroll_to_bottom(page) -> None:
-    """끝까지 스크롤해 lazy-load 콘텐츠를 모두 가져온다.
+def _wait_for_completion(page) -> None:
+    """Reject partial viewer output even when its text length has stopped growing."""
+    page.wait_for_function(
+        """() => {
+            const iframe = document.querySelector('iframe#innerWrap');
+            return iframe?.contentWindow?.localSynap?.completed === 1;
+        }""",
+        timeout=CONTENT_LOAD_TIMEOUT_MS,
+    )
 
-    scrollHeight 대신 #content_body 텍스트 길이로 안정성을 판단한다.
-    scrollHeight 는 lazy-load 트리거 전 초기 상태에서도 변하지 않아 조기 종료를
-    유발하지만, 텍스트 길이는 실제로 새 콘텐츠가 추가될 때만 변한다.
-    """
-    last_lengths: list[int] = []
-    total = 0
-    while total < MAX_SCROLL_PX:
-        content_len: int = page.evaluate(
-            """() => {
-                const iframe = document.querySelector('iframe#innerWrap');
-                if (iframe && iframe.contentDocument) {
-                    const body = iframe.contentDocument.querySelector('#content_body');
-                    if (body) return body.textContent.length;
-                    return iframe.contentDocument.body.textContent.length;
-                }
-                return document.body.textContent.length;
-            }"""
+
+def _verify_hwp_text(paragraphs: list[str], text: str, *, markdown: bool = False) -> None:
+    """Reject missing source paragraphs, including repeated table-cell values."""
+    def normalize(value):
+        return re.sub(r"\s+", "", value.replace("\\|", "|"))
+
+    expected = Counter()
+    for paragraph in paragraphs:
+        # Table blocks retain literal bullets; ordinary prose may turn them into
+        # Markdown lists. Both representations must reserve their own output span.
+        forms = [normalize(paragraph)]
+        if markdown:
+            forms.append(normalize(convert_to_markdown([paragraph])))
+        expected[tuple(dict.fromkeys(form for form in forms if form))] += 1
+    # Preserve block boundaries: a match spanning adjacent paragraphs is not
+    # evidence that either source paragraph survived.
+    remaining = "\0".join(normalize(line) for line in text.splitlines())
+    if not expected:
+        raise RuntimeError("HWP source text missing from recovered content")
+    # Match longer paragraphs first so their embedded words cannot also satisfy
+    # missing standalone cells. Mask consumed spans without joining their neighbors.
+    for forms, count in sorted(expected.items(), key=lambda item: max(map(len, item[0]), default=0), reverse=True):
+        for _ in range(count):
+            for form in forms:
+                index = remaining.find(form)
+                if index >= 0:
+                    remaining = remaining[:index] + "\0" * len(form) + remaining[index + len(form):]
+                    break
+            else:
+                raise RuntimeError("HWP source text missing from recovered content")
+
+
+def _recover_hwp(page, file_no: int) -> str:
+    """Recover only from the official download for the same file number."""
+    response = page.request.get(DOWNLOAD_URL.format(file_no=file_no), timeout=NAVIGATE_TIMEOUT_MS)
+    try:
+        if not response.ok:
+            raise RuntimeError(f"HWP download failed (HTTP {response.status}, fileNo={file_no})")
+        data = response.body()
+    finally:
+        response.dispose()
+    if not data.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+        raise RuntimeError(f"Official download is not an HWP compound file (fileNo={file_no})")
+    with TemporaryDirectory(prefix="knue-hwp-") as tmp:
+        source = Path(tmp) / "source.hwp"
+        source.write_bytes(data)
+        try:
+            result = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("hwp_fallback.py")), str(source)],
+                capture_output=True, text=True, encoding="utf-8", check=True,
+                timeout=HWP_CONVERT_TIMEOUT_SECONDS,
+            )
+            recovered = json.loads(result.stdout)
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            raise RuntimeError(f"HWP conversion failed (fileNo={file_no}): {exc}") from exc
+    # Serve no converted assets or scripts; extraction uses the existing table logic.
+    recovery_context = page.context.browser.new_context(java_script_enabled=False)
+    recovery_page = recovery_context.new_page()
+    try:
+        recovery_page.route("**/*", lambda route: route.abort())
+        recovery_page.set_content(recovered["html"], wait_until="domcontentloaded")
+        if recovery_page.locator("body img, body object, body svg").count():
+            raise RuntimeError("HWP contains unsupported visual content")
+        body_text = recovery_page.evaluate("""() =>
+            Array.from(document.body.querySelectorAll('p, td, th'))
+                .filter(el => el.tagName === 'P' || !el.querySelector('p'))
+                .map(el => el.textContent || '').join('\\n')
+        """)
+        _verify_hwp_text(recovered["paragraphs"], body_text)
+        text = recovery_page.evaluate(
+            f"(labels) => ({EXTRACT_BODY_JS})(document.body, labels)",
+            CONFIRMED_WRAPPED_HEADERS.get(file_no, []),
         )
-        last_lengths.append(content_len)
-        if len(last_lengths) >= STABLE_CONTENT_STREAK and len(set(last_lengths[-STABLE_CONTENT_STREAK:])) == 1:
-            break
-        page.evaluate(
-            f"""() => {{
-                const iframe = document.querySelector('iframe#innerWrap');
-                if (iframe && iframe.contentDocument && iframe.contentDocument.defaultView) {{
-                    iframe.contentDocument.defaultView.scrollBy(0, {SCROLL_STEP_PX});
-                }} else {{
-                    window.scrollBy(0, {SCROLL_STEP_PX});
-                }}
-            }}"""
-        )
-        page.wait_for_timeout(200)
-        total += SCROLL_STEP_PX
-    else:
-        print(
-            f"WARN: scroll cap reached ({MAX_SCROLL_PX}px) — content may be truncated",
-            file=sys.stderr,
-        )
+        # HWP character runs can contain doubled spaces inside ordinary prose.
+        # Only DOM tables carry column structure; suppress the RAW spacing heuristic.
+        lines = [re.sub(r"\s+", " ", line).strip() for line in text.splitlines() if line.strip()]
+        markdown = convert_to_markdown(lines)
+        _verify_hwp_text(recovered["paragraphs"], markdown, markdown=True)
+        return markdown
+    finally:
+        recovery_context.close()
 
 
 def _flush_table(buffer: list[list[str]], out: list[str]) -> None:
@@ -199,8 +261,11 @@ def parse_preview(file_no: int, headless: bool = True) -> ParseResult:
             page = browser.new_page()
             page.goto(url, wait_until="networkidle", timeout=NAVIGATE_TIMEOUT_MS)
             page.wait_for_timeout(POST_LOAD_WAIT_MS)
-            _scroll_to_bottom(page)
-            lines = _extract_lines(page)
+            try:
+                _wait_for_completion(page)
+            except PlaywrightTimeoutError:
+                return ParseResult(file_no=file_no, markdown=_recover_hwp(page, file_no))
+            lines = _extract_lines(page, file_no=file_no)
         finally:
             browser.close()
     if not lines:

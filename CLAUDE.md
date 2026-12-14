@@ -25,6 +25,10 @@ uv run --project tools python tools/check_updates.py --update
 # Detect body revisions that kept the same fileNo (parses all previews, ~10 min)
 uv run --project tools python tools/check_updates.py --check-revisions [--workers N]
 
+# Compare two versions of a regulation (old.md new.md) → HTML of changed articles only
+uv run --project tools python tools/compare_articles.py old.md new.md --out diff.html
+# Add --ignore-whitespace when the copies differ only in line wrapping or spacing (all whitespace ignored)
+
 # Run the table-parser tests (local HTML fixtures, no network)
 uv run --project tools --with pytest pytest tools/tests -q
 
@@ -86,7 +90,7 @@ compares the latest date in each preview body against the local markdown to catc
 parses every preview with Playwright (~10 min), so it is opt-in and not part of the CI job —
 run it periodically by hand.
 
-The CI workflow (`check-regulation-updates.yml`, runs Monday 00:00 UTC) creates issues **and** immediately runs `check_updates.py --update` to pre-update `regulations.json`. By the time the skill processes issues, `regulations.json` already has updated `file_no` values — only the markdown files and `section`/`local_path` fields remain to be filled in by the skill.
+The CI workflow (`check-regulation-updates.yml`, runs Monday 00:00 UTC) runs `check_updates.py --json --update` once, creates issues from that report, then pushes the matching index only after issue creation succeeds. By the time the skill processes issues, `regulations.json` already has updated `file_no` values — only the markdown files and `section`/`local_path` fields remain to be filled in by the skill.
 
 ### Regulation File Format
 
@@ -111,10 +115,15 @@ no U+2024) — read it rather than restating thresholds here.
 | `tools/parse_preview.py` | Playwright headless scraper: preview URL → RAW markdown |
 | `tools/extract_body.js` | `parse_preview.py`가 페이지에서 평가하는 DOM→텍스트/표 추출기 (`tools/tests/test_extract_body.py`가 로컬 fixture로 검증) |
 | `tools/reformat_regulation.py` | Rule-based RAW → repository format converter |
+| `tools/compare_articles.py` | Stdlib CLI: two versions of one regulation's markdown → local HTML table of only the added/deleted/modified articles, paired by body article number (제N조의M); 부칙·별표·별지 excluded, renumbered articles not guessed; `--ignore-whitespace` ignores line-break and spacing differences inside articles (review aid, not the official 신구조문대비표) |
 | `tools/taxonomy.py` | `domain`/`audience` allowed-value vocabulary (SSOT) |
 | `tools/check_quality.py` | JSON integrity + taxonomy + markdown quality gate + agent-prompt axis sync (CI) |
 
-`check_quality.py` has two modes: PR mode (`--files`/`--files-from`, what CI runs on pull
+`check_quality.py --candidate FILE NAME` checks one generated file before its index
+entry is complete. It uses the registered title and optional official name when available.
+Run the full check after the batch to validate the index and taxonomy.
+
+PR mode (`--files`/`--files-from`, what CI runs on pull
 requests) checks only the listed markdown files. Whole-repo checks — JSON integrity, taxonomy,
 agent-prompt axis sync — must be called *outside* the `if not pr_mode:` branch, or they never
 run in CI at all.

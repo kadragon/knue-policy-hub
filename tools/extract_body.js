@@ -1,7 +1,8 @@
 // Extracted from parse_preview.py so the table logic can be exercised against local
 // HTML fixtures (tools/tests/test_extract_body.py) instead of only the live site.
-// Evaluates to a function: (root: Element) => string.
-(root) => {
+// Optional exact header-piece sequences must be verified for the source document.
+// Evaluates to a function: (root: Element, confirmedLabels?: string[][]) => string.
+(root, confirmedLabels = []) => {
     const BLOCK_TAGS = new Set([
         'P','DIV','LI','TR','TD','TH','CAPTION','ARTICLE','SECTION',
         'HEADER','FOOTER','H1','H2','H3','H4','H5','H6',
@@ -13,13 +14,22 @@
     // 세로쓰기, never a list of values. Two multi-character blocks are ambiguous
     // (부처 + 국본부장 is a wrapped label, 합격 + 불합격 is two values), so they keep
     // the separator — splitting a label costs a grep, gluing two values loses data.
+    // A block that is only a middle dot is the same kind of certainty: it is the
+    // joint of one wrapped label (대위 + ․ + 소위 → 대위․소위), never a value.
     function joinPieces(parts) {
         if (parts.length < 2) return parts.join('');
-        const single = s => [...s].length === 1;
+        // Numeric and Latin one-character values are lists, not vertical Korean.
+        const single = s => /^[가-힣]$/.test(s);
+        const joint = s => /^[·․ㆍ‧・]$/.test(s);
         const merged = [];
         let run = false;   // the last entry is a run of single-character blocks
+        let glue = false;  // the last entry ends with a joint; the next block attaches
         for (const s of parts) {
-            if (run && single(s)) {
+            if (merged.length && (glue || joint(s))) {
+                merged[merged.length - 1] += s;
+                glue = joint(s);
+                run = false;
+            } else if (run && single(s)) {
                 merged[merged.length - 1] += s;   // 계 + 급 + 별 → 계급별
             } else {
                 merged.push(s);
@@ -31,7 +41,7 @@
             : acc.endsWith('/') || s.startsWith('/') ? acc + s
             : acc + ' / ' + s, '');
     }
-    function cellText(td) {
+    function cellText(td, isHeader) {
         // textContent glues stacked values together because <br> and block
         // boundaries inside a cell carry no character (4.50 + 4.40-4.49 →
         // "4.504.40-4.49"). Walk the cell and join the pieces with the same
@@ -56,7 +66,12 @@
         }
         walkCell(td);
         flush();
-        return joinPieces(parts).replace(/\|/g, '\\|');
+        // An explicit, document-scoped source correction is the only exception
+        // for multi-character blocks. Match the entire header cell exactly;
+        // body values and changed/extended labels retain their separators.
+        const confirmed = isHeader && confirmedLabels.some(label =>
+            label.length === parts.length && label.every((s, i) => s === parts[i]));
+        return (confirmed ? parts.join('') : joinPieces(parts)).replace(/\|/g, '\\|');
     }
     function collectRows(tbl) {
         const rows = [];
@@ -121,7 +136,7 @@
                 const ct = (cell.tagName || '').toUpperCase();
                 if (ct !== 'TD' && ct !== 'TH') continue;
                 while (grid[r][c] !== undefined) c++;
-                const text = cellText(cell);
+                const text = cellText(cell, r === 0);
                 if (text) own[r] = true;
                 opens[r] = (opens[r] || 0) + 1;
                 const rs = Math.max(1, cell.rowSpan || 1);
@@ -132,6 +147,9 @@
                     src[r + dr] = src[r + dr] || [];
                     srcc[r + dr] = srcc[r + dr] || [];
                     for (let dc = 0; dc < cs; dc++) {
+                        // A rowspan from above already owns this slot (malformed
+                        // overlap in the source); overwriting it would drop that value.
+                        if (grid[r + dr][c + dc] !== undefined) continue;
                         grid[r + dr][c + dc] = text;
                         src[r + dr][c + dc] = r;
                         srcc[r + dr][c + dc] = c;
