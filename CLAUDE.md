@@ -6,6 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Korean National University of Education (KNUE) regulation document repository. Markdown versions of official regulations are stored under `규정/` for AI training and RAG systems. `tools/regulations.json` is the master index.
 
+## Agent Task Queue
+
+Track agent work in GitHub issues labeled `task-queue`.
+
 ## Key Commands
 
 ```bash
