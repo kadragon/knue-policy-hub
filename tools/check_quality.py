@@ -276,8 +276,8 @@ def _md_problems(
     title = _body_title_mismatch(text, official_name or name)
     if title:
         problems.append(title)
-    if not text.startswith(f"# {name}"):
-        problems.append((None, f"첫 줄이 '# {name}'으로 시작하지 않음"))
+    if text.split("\n", 1)[0] != f"# {name}":
+        problems.append((None, f"첫 줄이 '# {name}'과 다름"))
     if len(text) < 100:
         problems.append((None, f"파일 길이 {len(text)}자 (100자 미만)"))
     if "\n## " not in text and not text.startswith("## "):
