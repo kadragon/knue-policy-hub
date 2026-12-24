@@ -62,8 +62,9 @@ def test_candidate_quality(tmp_path, monkeypatch, extra):
     (BODY, []),
     (BODY + "가․나․다\n", [(None, "U+2024(ONE DOT LEADER) 2개 — U+00B7(·)로 교체 필요")]),
     (BODY + "부 칙\n", [(None, "부칙 1건이 헤더가 아닌 평문으로 남음 — reformat_regulation.py 로 재생성 필요")]),
-    ("짧음", [(None, f"첫 줄이 '# {NAME}'으로 시작하지 않음"),
+    ("짧음", [(None, f"첫 줄이 '# {NAME}'과 다름"),
             (None, "파일 길이 2자 (100자 미만)"), (None, "'## ' 헤더 없음")]),
+    (BODY.replace(NAME, f"{NAME} 시행세칙", 1), [(None, f"첫 줄이 '# {NAME}'과 다름")]),
 ])
 def test_each_broken_rule_is_reported_in_order(text, expected):
     assert check_quality._md_problems(text, NAME) == expected

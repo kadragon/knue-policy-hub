@@ -137,6 +137,15 @@ def compare(stored: list[dict], web: dict[int, str]) -> Changes:
             continue
         if name in web_by_name:
             new_fno = web_by_name[name]
+            # A listing can carry a neighbour's title, so an indexed fileNo is not a new one.
+            if new_fno not in new_file_nos:
+                print(
+                    f"경고: '{name}' (fileNo={fno}) 이 웹 목록에서 사라졌고, 같은 이름의 "
+                    f"fileNo={new_fno} 은 이미 '{stored_by_file_no[new_fno]['name']}' 으로 "
+                    "등록됨 — 변경으로 처리하지 않음. 미리보기 본문 확인 필요.",
+                    file=sys.stderr,
+                )
+                continue
             changed.append({
                 "name": name,
                 "old_file_no": fno,
@@ -144,8 +153,7 @@ def compare(stored: list[dict], web: dict[int, str]) -> Changes:
                 "section": reg["section"],
                 "local_path": reg["local_path"],
             })
-            if new_fno in new_file_nos:
-                matched_new_file_nos.add(new_fno)
+            matched_new_file_nos.add(new_fno)
         else:
             actually_removed.append({
                 "name": name,

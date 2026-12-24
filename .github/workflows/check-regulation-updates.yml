@@ -5,6 +5,11 @@ on:
     - cron: '0 0 * * 1' # Every Monday 00:00 UTC (09:00 KST)
   workflow_dispatch:
 
+# An older run finishing late would replace a newer issue with its own fileNo.
+concurrency:
+  group: check-regulation-updates
+  cancel-in-progress: false
+
 permissions:
   issues: write
   contents: write

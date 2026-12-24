@@ -26,3 +26,11 @@ def test_duplicate_title_with_existing_file_number_skips_only_ambiguous_new_entr
 
 def test_unambiguous_deletion_still_reported():
     assert compare([entry(1, "규정 A")], {}) == ([], [], [{"name": "규정 A", "file_no": 1, "section": "제1편/제1장"}])
+
+
+def test_title_match_on_an_indexed_file_number_is_not_a_change(capsys):
+    # The site lists 1596 (교수회 규정) under the title of 1595; then 1595 disappears.
+    stored = [entry(1595, "교수회평의회 규정"), entry(1596, "교수회 규정")]
+    assert compare(stored, {1596: "교수회평의회 규정"}) == ([], [], [])
+    warning = capsys.readouterr().err
+    assert "1595" in warning and "1596" in warning
