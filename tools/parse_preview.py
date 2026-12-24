@@ -15,7 +15,6 @@ from collections import Counter
 from tempfile import TemporaryDirectory
 import re
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError, sync_playwright
@@ -49,10 +48,20 @@ _TBL_START = "<<<TBL>>>"
 _TBL_END = "<<</TBL>>>"
 
 
-@dataclass
-class ParseResult:
-    file_no: int
-    markdown: str
+def _run_extractor(page, root_js: str, file_no: int | None) -> list[str]:
+    """Run extract_body.js on the element root_js names; return its non-empty lines, stripped.
+
+    A missing root yields no lines.
+    """
+    text: str = page.evaluate(
+        f"""(confirmedLabels) => {{
+            const extractBody = {EXTRACT_BODY_JS};
+            const root = {root_js};
+            return root ? extractBody(root, confirmedLabels) : '';
+        }}""",
+        CONFIRMED_WRAPPED_HEADERS.get(file_no, []),
+    )
+    return [line.strip() for line in text.splitlines() if line.strip()]
 
 
 def _extract_lines(page, file_no: int | None = None) -> list[str]:
@@ -65,20 +74,11 @@ def _extract_lines(page, file_no: int | None = None) -> list[str]:
     마크다운 표 구조를 보존한다. sentinel(<<<TBL>>>…<<</TBL>>>)로 감싸
     convert_to_markdown() 에서 그대로 통과시킨다.
     """
-    text: str = page.evaluate(
-        f"""(confirmedLabels) => {{
-            const extractBody = {EXTRACT_BODY_JS};
-            const iframe = document.querySelector('iframe#innerWrap');
-            if (!iframe) return '';
-            const doc = iframe.contentDocument;
-            if (!doc) return '';
-            const body = doc.querySelector('#content_body');
-            if (!body) return '';
-            return extractBody(body, confirmedLabels);
-        }}""",
-        CONFIRMED_WRAPPED_HEADERS.get(file_no, []),
+    return _run_extractor(
+        page,
+        "document.querySelector('iframe#innerWrap')?.contentDocument?.querySelector('#content_body')",
+        file_no,
     )
-    return [line.strip() for line in text.splitlines() if line.strip()]
 
 
 def _wait_for_completion(page) -> None:
@@ -160,14 +160,10 @@ def _recover_hwp(page, file_no: int) -> str:
                 .map(el => el.textContent || '').join('\\n')
         """)
         _verify_hwp_text(recovered["paragraphs"], body_text)
-        text = recovery_page.evaluate(
-            f"(labels) => ({EXTRACT_BODY_JS})(document.body, labels)",
-            CONFIRMED_WRAPPED_HEADERS.get(file_no, []),
-        )
+        lines = _run_extractor(recovery_page, "document.body", file_no)
         # HWP character runs can contain doubled spaces inside ordinary prose.
         # Only DOM tables carry column structure; suppress the RAW spacing heuristic.
-        lines = [re.sub(r"\s+", " ", line).strip() for line in text.splitlines() if line.strip()]
-        markdown = convert_to_markdown(lines)
+        markdown = convert_to_markdown([re.sub(r"\s+", " ", line) for line in lines])
         _verify_hwp_text(recovered["paragraphs"], markdown, markdown=True)
         return markdown
     finally:
@@ -253,7 +249,8 @@ def convert_to_markdown(lines: list[str]) -> str:
     return joined.strip() + "\n"
 
 
-def parse_preview(file_no: int, headless: bool = True) -> ParseResult:
+def parse_preview(file_no: int, headless: bool = True) -> str:
+    """Return the regulation's RAW Markdown, from its HWP file when the viewer never completes."""
     url = PREVIEW_URL.format(file_no=file_no)
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=headless)
@@ -264,13 +261,13 @@ def parse_preview(file_no: int, headless: bool = True) -> ParseResult:
             try:
                 _wait_for_completion(page)
             except PlaywrightTimeoutError:
-                return ParseResult(file_no=file_no, markdown=_recover_hwp(page, file_no))
+                return _recover_hwp(page, file_no)
             lines = _extract_lines(page, file_no=file_no)
         finally:
             browser.close()
     if not lines:
         raise RuntimeError(f"미리보기에서 본문을 추출하지 못했습니다 (fileNo={file_no})")
-    return ParseResult(file_no=file_no, markdown=convert_to_markdown(lines))
+    return convert_to_markdown(lines)
 
 
 def main() -> None:
@@ -279,11 +276,11 @@ def main() -> None:
     parser.add_argument("--no-headless", action="store_true", help="디버그용: 브라우저 창 표시")
     args = parser.parse_args()
     try:
-        result = parse_preview(args.file_no, headless=not args.no_headless)
+        markdown = parse_preview(args.file_no, headless=not args.no_headless)
     except (RuntimeError, PlaywrightError) as e:
         print(f"ERROR: {e}", file=sys.stderr)
         sys.exit(1)
-    sys.stdout.write(result.markdown)
+    sys.stdout.write(markdown)
 
 
 if __name__ == "__main__":
