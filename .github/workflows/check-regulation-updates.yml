@@ -51,3 +51,13 @@ jobs:
           git diff --staged --quiet && exit 0
           git commit -m "chore: regulations.json 자동 업데이트 ($(date -u +%Y-%m-%d))"
           git push
+
+      # Runs only after the push: an issue closed before a failed push could not be filed again.
+      # A manual run on another branch must not close issues that main's index still needs.
+      - name: Close outdated issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Compared in the shell because `==` in an `if:` expression ignores case.
+        run: |
+          [ "$GITHUB_REF" = "refs/heads/main" ] || exit 0
+          uv run --project tools python tools/file_update_issues.py --close-outdated

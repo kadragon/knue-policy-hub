@@ -1,10 +1,16 @@
 """File one GitHub issue per change in a `check_updates.py --json` report.
 
 Usage: python file_update_issues.py REPORT.json
+       python file_update_issues.py --close-outdated
 
-Requires an authenticated `gh`. A change whose issue is already open is skipped. When the open
-issue names an older fileNo, a new issue replaces it and the outdated one is closed. The
-update-regulations skill reads the titles and body labels, so keep both in sync with it.
+Requires an authenticated `gh`. A change whose issue is already open is skipped. A regulation whose
+Markdown was never created (`local_path` is null) stays a new regulation when its fileNo changes,
+and needs no deletion issue when it is removed. The update-regulations skill reads the titles and
+body labels, so keep both in sync with it.
+
+`--close-outdated` closes the open change and new-regulation issues whose fileNo is not in
+regulations.json. Run it only after the updated index is pushed: until then the old fileNo is still
+the recorded one, and the next run could not file a closed issue again.
 """
 
 from __future__ import annotations
@@ -17,6 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 LABEL = "regulation-update"
+INDEX_PATH = Path(__file__).parent / "regulations.json"
 
 # (report key, title prefix, body heading, (body label, entry field) lines)
 _KINDS = (
@@ -36,11 +43,24 @@ _KINDS = (
 _CURRENT_FILE_NO = re.compile(r"\*\*(?:새 |기존 )?fileNo\*\*: *(\d+)")
 
 
+def _by_required_work(report: dict) -> dict:
+    """Regroup the entries by the work left for the skill, which needs a Markdown file to act on."""
+    return {
+        "changed": [c for c in report["changed"] if c["local_path"]],
+        "new": report["new"] + [
+            {"name": c["name"], "file_no": c["new_file_no"]}
+            for c in report["changed"] if not c["local_path"]
+        ],
+        "removed": [r for r in report["removed"] if r["local_path"]],
+    }
+
+
 def issues_for(report: dict, today: str) -> list[tuple[str, str]]:
     """Return the (title, body) of every issue the report calls for, in filing order."""
     issues = []
+    work = _by_required_work(report)
     for key, prefix, heading, fields in _KINDS:
-        for entry in report[key]:
+        for entry in work[key]:
             lines = [f"- **{label}**: {entry[field]}" for label, field in fields]
             lines.append(f"- **감지일**: {today}")
             issues.append((f"{prefix} {entry['name']}", "\n".join([f"## {heading}", "", *lines])))
@@ -52,45 +72,55 @@ def _current_file_no(body: str) -> str | None:
     return match[1] if match else None
 
 
-def _open_issues(title: str) -> list[dict]:
-    """Return the open update issues with exactly this title; the search also matches longer ones."""
+def _open_issues() -> list[dict]:
     found = subprocess.run(
-        ["gh", "issue", "list", "--search", f'"{title}" in:title', "--label", LABEL,
-         "--state", "open", "--limit", "100", "--json", "number,title,body"],
+        ["gh", "issue", "list", "--label", LABEL, "--state", "open", "--limit", "1000",
+         "--json", "number,title,body"],
         stdout=subprocess.PIPE, encoding="utf-8", check=True,
     )
-    return [issue for issue in json.loads(found.stdout) if issue["title"] == title]
+    return json.loads(found.stdout)
 
 
 def file_issues(report: dict, today: str) -> None:
-    """File the missing issues and close outdated ones. Any gh failure on an issue raises."""
+    """File the missing issues. Any gh failure on an issue raises."""
     # The label normally exists already, so a failure here is expected.
     subprocess.run(
         ["gh", "label", "create", LABEL, "--color", "d93f0b", "--description", "규정 변경 감지"],
         stderr=subprocess.DEVNULL,
     )
+    already_open = {(i["title"], _current_file_no(i["body"])) for i in _open_issues()}
     for title, body in issues_for(report, today):
-        file_no = _current_file_no(body)
-        found = _open_issues(title)
-        outdated = [i for i in found if _current_file_no(i["body"]) != file_no]
-        if len(outdated) < len(found):
+        if (title, _current_file_no(body)) in already_open:
             print(f"Skip duplicate: {title}", flush=True)
         else:
             subprocess.run(
                 ["gh", "issue", "create", "--title", title, "--label", LABEL, "--body", body],
                 check=True,
             )
-        # Close only after the replacement exists, so a failure never loses the change.
-        for issue in outdated:
-            subprocess.run(
-                ["gh", "issue", "close", str(issue["number"]), "--reason", "not planned",
-                 "--comment", f"fileNo {file_no} 이(가) 새로 감지되어 종료합니다. "
-                              "같은 제목의 열린 이슈를 처리하세요."],
-                check=True,
-            )
+
+
+def close_outdated(index: dict) -> None:
+    """Close the open issues that ask for a fileNo the index no longer has."""
+    indexed = {str(r["file_no"]) for r in index["regulations"]}
+    for issue in _open_issues():
+        # A deletion issue names a fileNo that already left the index, so it is never outdated here.
+        if not issue["title"].startswith(("[규정 변경]", "[신규 규정]")):
+            continue
+        file_no = _current_file_no(issue["body"])
+        if file_no is None or file_no in indexed:
+            continue
+        subprocess.run(
+            ["gh", "issue", "close", str(issue["number"]), "--reason", "not planned",
+             "--comment", f"fileNo {file_no} 이(가) 더 이상 규정 인덱스에 없어 종료합니다. "
+                          "같은 규정의 열린 이슈가 있으면 그 이슈를 처리하세요."],
+            check=True,
+        )
 
 
 def main() -> None:
+    if sys.argv[1] == "--close-outdated":
+        close_outdated(json.loads(INDEX_PATH.read_text(encoding="utf-8")))
+        return
     report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     file_issues(report, datetime.now(timezone.utc).strftime("%Y-%m-%d"))
 

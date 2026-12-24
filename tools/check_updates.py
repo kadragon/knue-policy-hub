@@ -159,6 +159,7 @@ def compare(stored: list[dict], web: dict[int, str]) -> Changes:
                 "name": name,
                 "file_no": fno,
                 "section": reg["section"],
+                "local_path": reg["local_path"],
             })
 
     # 매칭되지 않은 새 fileNo → 진짜 새 규정
