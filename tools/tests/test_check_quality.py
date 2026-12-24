@@ -56,3 +56,21 @@ def test_candidate_quality(tmp_path, monkeypatch, extra):
         assert any("면적 단위" in e for e in check_quality.ERRORS)
     else:
         check_quality.main()
+
+
+@pytest.mark.parametrize("text,expected", [
+    (BODY, []),
+    (BODY + "가․나․다\n", [(None, "U+2024(ONE DOT LEADER) 2개 — U+00B7(·)로 교체 필요")]),
+    (BODY + "부 칙\n", [(None, "부칙 1건이 헤더가 아닌 평문으로 남음 — reformat_regulation.py 로 재생성 필요")]),
+    ("짧음", [(None, f"첫 줄이 '# {NAME}'으로 시작하지 않음"),
+            (None, "파일 길이 2자 (100자 미만)"), (None, "'## ' 헤더 없음")]),
+])
+def test_each_broken_rule_is_reported_in_order(text, expected):
+    assert check_quality._md_problems(text, NAME) == expected
+
+
+def test_wrong_body_title_names_its_line_unless_it_is_the_official_name():
+    text = BODY.replace("---", "한국교원대학교 다른 규정")
+    [(line, message)] = check_quality._md_problems(text, NAME)
+    assert line == 3 and "본문 규정명 '한국교원대학교 다른 규정'" in message
+    assert check_quality._md_problems(text, NAME, "한국교원대학교 다른 규정") == []
