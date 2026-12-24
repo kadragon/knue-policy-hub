@@ -21,26 +21,39 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 LABEL = "regulation-update"
 INDEX_PATH = Path(__file__).parent / "regulations.json"
 
-# (report key, title prefix, body heading, (body label, entry field) lines)
+
+class _Kind(NamedTuple):
+    """Everything that differs between the kinds of update issue."""
+
+    key: str  # in the check_updates.py report
+    prefix: str
+    heading: str
+    fields: tuple[tuple[str, str], ...]  # (body label, entry field)
+    file_no_label: str  # the fileNo the skill processes; "이전 fileNo" is history only
+    in_index: bool  # the index holds that fileNo for as long as the issue is current
+
+
 _KINDS = (
-    ("changed", "[규정 변경]", "규정 변경 감지", (
+    _Kind("changed", "[규정 변경]", "규정 변경 감지", (
         ("규정명", "name"), ("분류", "section"),
         ("이전 fileNo", "old_file_no"), ("새 fileNo", "new_file_no"),
-    )),
-    ("new", "[신규 규정]", "신규 규정 감지", (
+    ), file_no_label="새 fileNo", in_index=True),
+    _Kind("new", "[신규 규정]", "신규 규정 감지", (
         ("규정명", "name"), ("fileNo", "file_no"),
-    )),
-    ("removed", "[규정 삭제]", "규정 삭제 감지", (
+    ), file_no_label="fileNo", in_index=True),
+    # A deletion issue names a fileNo that already left the index, so it is never outdated.
+    _Kind("removed", "[규정 삭제]", "규정 삭제 감지", (
         ("규정명", "name"), ("분류", "section"), ("기존 fileNo", "file_no"),
-    )),
+    ), file_no_label="기존 fileNo", in_index=False),
 )
 
-# The fileNo the skill processes; "이전 fileNo" is history only.
-_CURRENT_FILE_NO = re.compile(r"\*\*(?:새 |기존 )?fileNo\*\*: *(\d+)")
+_CURRENT_FILE_NO = re.compile(rf"\*\*(?:{'|'.join(k.file_no_label for k in _KINDS)})\*\*: *(\d+)")
+_INDEXED_PREFIXES = tuple(k.prefix for k in _KINDS if k.in_index)
 
 
 def _by_required_work(report: dict) -> dict:
@@ -59,11 +72,13 @@ def issues_for(report: dict, today: str) -> list[tuple[str, str]]:
     """Return the (title, body) of every issue the report calls for, in filing order."""
     issues = []
     work = _by_required_work(report)
-    for key, prefix, heading, fields in _KINDS:
-        for entry in work[key]:
-            lines = [f"- **{label}**: {entry[field]}" for label, field in fields]
+    for kind in _KINDS:
+        for entry in work[kind.key]:
+            lines = [f"- **{label}**: {entry[field]}" for label, field in kind.fields]
             lines.append(f"- **감지일**: {today}")
-            issues.append((f"{prefix} {entry['name']}", "\n".join([f"## {heading}", "", *lines])))
+            issues.append(
+                (f"{kind.prefix} {entry['name']}", "\n".join([f"## {kind.heading}", "", *lines]))
+            )
     return issues
 
 
@@ -103,8 +118,7 @@ def close_outdated(index: dict) -> None:
     """Close the open issues that ask for a fileNo the index no longer has."""
     indexed = {str(r["file_no"]) for r in index["regulations"]}
     for issue in _open_issues():
-        # A deletion issue names a fileNo that already left the index, so it is never outdated here.
-        if not issue["title"].startswith(("[규정 변경]", "[신규 규정]")):
+        if not issue["title"].startswith(_INDEXED_PREFIXES):
             continue
         file_no = _current_file_no(issue["body"])
         if file_no is None or file_no in indexed:
