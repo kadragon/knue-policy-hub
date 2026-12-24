@@ -187,7 +187,12 @@ def render_html(
             f'<td class="text">{e(c.old)}</td><td class="text">{e(c.new)}</td></tr>'
         )
     if not rows:
-        rows.append('<tr><td colspan="4">바뀐 조문이 없습니다.</td></tr>')
+        message = (
+            "비교한 조문에는 바뀐 내용이 없습니다. 번호가 중복된 조문은 비교하지 않았습니다."
+            if old.ambiguous or new.ambiguous
+            else "바뀐 조문이 없습니다."
+        )
+        rows.append(f'<tr><td colspan="4">{message}</td></tr>')
     notices = [
         "이 표는 검토 보조용이며 공식 신구조문대비표를 대체하지 않습니다.",
         "본문 조문 번호로만 짝을 맞춥니다. 조문 번호가 바뀐 경우 같은 조문으로 추정하지 않고 "

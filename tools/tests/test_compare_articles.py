@@ -133,6 +133,19 @@ def test_number_duplicated_in_one_file_is_left_out_on_both_sides(tmp_path, dupli
     )
 
 
+@pytest.mark.parametrize("duplicated_in", ["old", "new", "both"])
+def test_empty_table_does_not_claim_uncompared_articles_are_unchanged(tmp_path, duplicated_in):
+    once = _md("### 제1조(목적)\n\n가.\n", "### 제2조(위임)\n\n같다.\n")
+    twice = _md("### 제1조(목적)\n\n나.\n", "### 제1조(정의)\n\n다.\n", "### 제2조(위임)\n\n같다.\n")
+    old = once if duplicated_in == "new" else twice
+    new = once if duplicated_in == "old" else twice
+    page = _compare(old, new, tmp_path)
+    assert _rows(page) == []
+    assert "바뀐 조문이 없습니다." not in page
+    assert "비교한 조문에는 바뀐 내용이 없습니다. 번호가 중복된 조문은 비교하지 않았습니다." in page
+    assert "바뀐 조문이 없습니다." in _compare(once, once, tmp_path)
+
+
 def test_unformatted_input_is_rejected():
     with pytest.raises(ValueError, match="no body articles found"):
         compare_articles.parse_articles("제1조(목적) 이 규정은...\n", "raw.md")
