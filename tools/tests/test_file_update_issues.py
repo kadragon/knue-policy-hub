@@ -66,33 +66,31 @@ def test_open_issue_is_skipped_and_existing_label_is_tolerated(gh, capsys):
     assert capsys.readouterr().out == "Skip duplicate: [신규 규정] 규정 B\n"
 
 
-def test_newer_file_number_replaces_the_outdated_open_issue(gh):
-    title = "[규정 변경] 규정 A"
-    outdated = open_issue(7, title, "- **이전 fileNo**: 11\n- **새 fileNo**: 5")
-    other = open_issue(8, f"{title} 시행세칙", "- **새 fileNo**: 6")
-    gh["open"] += [outdated, other]
-    report = {"changed": REPORT["changed"], "new": [], "removed": []}
-
-    file_update_issues.file_issues(report, "2026-12-21")
-    [created] = commands(gh, "create")
-    assert created[4] == title and "- **새 fileNo**: 11\n" in created[-1]
-    assert [c[3] for c in commands(gh, "close")] == ["7"]
-    assert gh["calls"].index(created) < gh["calls"].index(commands(gh, "close")[0])
-
-    # A run that failed between the two steps only has the close left to do.
-    gh["calls"].clear()
-    gh["open"].append(open_issue(9, title, created[-1]))
-    file_update_issues.file_issues(report, "2026-12-28")
-    assert commands(gh, "create") == []
-    assert [c[3] for c in commands(gh, "close")] == ["7"]
-
-
 def report_of(**kinds):
     return {"changed": [], "new": [], "removed": [], **kinds}
 
 
+def index_of(*file_nos):
+    return {"regulations": [{"file_no": n} for n in file_nos]}
+
+
 def closed(gh):
     return [c[3] for c in commands(gh, "close")]
+
+
+def test_newer_file_number_replaces_the_outdated_open_issue(gh):
+    title = "[규정 변경] 규정 A"
+    gh["open"].append(open_issue(7, title, "- **이전 fileNo**: 5\n- **새 fileNo**: 1"))
+
+    file_update_issues.file_issues(report_of(changed=REPORT["changed"]), "2026-12-21")
+    [created] = commands(gh, "create")
+    assert created[4] == title and "- **새 fileNo**: 11\n" in created[-1]
+    # The index push can still fail, so filing closes nothing.
+    assert closed(gh) == []
+
+    gh["open"].append(open_issue(9, title, created[-1]))
+    file_update_issues.close_outdated(index_of(11))
+    assert closed(gh) == ["7"]
 
 
 def test_renumbered_regulation_without_markdown_stays_a_new_regulation_issue(gh):
@@ -104,49 +102,35 @@ def test_renumbered_regulation_without_markdown_stays_a_new_regulation_issue(gh)
     file_update_issues.file_issues(report, "2026-12-21")
     [created] = commands(gh, "create")
     assert created[4] == title and "- **fileNo**: 13\n" in created[-1]
-    assert closed(gh) == ["7"]
-    assert gh["calls"].index(created) < gh["calls"].index(commands(gh, "close")[0])
 
-    # A rerun of the same report must keep the issue it filed.
-    gh["calls"].clear()
-    gh["open"][:] = [open_issue(9, title, created[-1])]
-    file_update_issues.file_issues(report, "2026-12-28")
-    assert commands(gh, "create") == [] and closed(gh) == []
-
-
-def test_change_closes_the_new_regulation_issue_left_open(gh):
-    gh["open"].append(open_issue(7, "[신규 규정] 규정 A", "- **fileNo**: 1"))
-    file_update_issues.file_issues(report_of(changed=REPORT["changed"]), "2026-12-21")
-    assert [c[4] for c in commands(gh, "create")] == ["[규정 변경] 규정 A"]
+    gh["open"].append(open_issue(9, title, created[-1]))
+    file_update_issues.close_outdated(index_of(13))
     assert closed(gh) == ["7"]
 
 
-def test_removal_closes_the_open_change_issue(gh):
-    gh["open"] += [
-        open_issue(7, "[규정 변경] 규정 C", "- **이전 fileNo**: 2\n- **새 fileNo**: 3"),
-        # Filed by a run that failed before the index was pushed.
-        open_issue(8, "[규정 변경] 규정 C", "- **이전 fileNo**: 3\n- **새 fileNo**: 4"),
-        # The list can give another regulation the same name, and longer names share a prefix.
-        open_issue(9, "[신규 규정] 규정 C", "- **fileNo**: 30"),
-        open_issue(10, "[규정 변경] 규정 C 시행세칙", "- **새 fileNo**: 3"),
-    ]
-    file_update_issues.file_issues(report_of(removed=REPORT["removed"]), "2026-12-21")
-    [created] = commands(gh, "create")
-    assert created[4] == "[규정 삭제] 규정 C"
-    assert closed(gh) == ["7", "8"]
-    assert gh["calls"].index(created) < gh["calls"].index(commands(gh, "close")[0])
-
-
-def test_removal_without_markdown_only_closes_the_new_regulation_issue(gh):
-    gh["open"] += [
-        open_issue(7, "[신규 규정] 규정 B", "- **fileNo**: 12"),
-        # The file of an earlier registration still has to be deleted.
-        open_issue(8, "[규정 삭제] 규정 B", "- **분류**: 제1편/제1장\n- **기존 fileNo**: 5"),
-    ]
+def test_removal_without_markdown_files_no_deletion_issue(gh):
     report = report_of(removed=[{"name": "규정 B", "file_no": 12, "section": "", "local_path": None}])
     file_update_issues.file_issues(report, "2026-12-21")
     assert commands(gh, "create") == []
-    assert closed(gh) == ["7"]
+
+
+def test_close_outdated_keeps_indexed_and_deletion_issues(gh, monkeypatch, tmp_path):
+    gh["open"] += [
+        open_issue(7, "[규정 변경] 규정 C", "- **이전 fileNo**: 2\r\n- **새 fileNo**: 3\r\n"),
+        open_issue(8, "[신규 규정] 규정 B", "- **fileNo**: 12"),
+        open_issue(9, "[규정 변경] 규정 A", "- **이전 fileNo**: 1\n- **새 fileNo**: 11"),
+        # The site can list another regulation under the same name.
+        open_issue(10, "[신규 규정] 규정 C", "- **fileNo**: 30"),
+        open_issue(11, "[규정 삭제] 규정 C", "- **기존 fileNo**: 3"),
+        open_issue(12, "[규정 변경] 직접 작성", "본문"),
+    ]
+    index = tmp_path / "regulations.json"
+    index.write_text(json.dumps(index_of(11, 30)), encoding="utf-8")
+    monkeypatch.setattr(file_update_issues, "INDEX_PATH", index)
+    monkeypatch.setattr(sys, "argv", ["file_update_issues.py", "--close-outdated"])
+    file_update_issues.main()
+    assert closed(gh) == ["7", "8"]
+    assert commands(gh, "create") == []
 
 
 @pytest.mark.parametrize("action,calls", [("issue list", 2), ("issue create", 3)])

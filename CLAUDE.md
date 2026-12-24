@@ -90,7 +90,7 @@ compares the latest date in each preview body against the local markdown to catc
 parses every preview with Playwright (~10 min), so it is opt-in and not part of the CI job —
 run it periodically by hand.
 
-The CI workflow (`check-regulation-updates.yml`, runs Monday 00:00 UTC) runs `check_updates.py --json --update` once, creates issues from that report, then pushes the matching index only after issue creation succeeds. By the time the skill processes issues, `regulations.json` already has updated `file_no` values — only the markdown files and `section`/`local_path` fields remain to be filled in by the skill.
+The CI workflow (`check-regulation-updates.yml`, runs Monday 00:00 UTC) runs `check_updates.py --json --update` once, creates issues from that report, then pushes the matching index only after issue creation succeeds, and finally closes issues whose fileNo left the index. By the time the skill processes issues, `regulations.json` already has updated `file_no` values — only the markdown files and `section`/`local_path` fields remain to be filled in by the skill.
 
 ### Regulation File Format
 
@@ -112,7 +112,7 @@ no characters `reformat_regulation.py` would normalize) — read it rather than 
 | File | Role |
 |------|------|
 | `tools/check_updates.py` | Scrapes KNUE site, diffs against `regulations.json`, optionally applies changes; `--check-revisions` also diffs revision dates |
-| `tools/file_update_issues.py` | Weekly CI step: `check_updates.py --json` report → one `regulation-update` issue per change, skipping issues already open and closing the ones a newer fileNo or removal made outdated; an entry without `local_path` stays `[신규 규정]` when renumbered; owns the titles and body labels the skill reads |
+| `tools/file_update_issues.py` | Weekly CI step: `check_updates.py --json` report → one `regulation-update` issue per change, skipping issues already open; `--close-outdated` runs after the index push and closes change/new issues whose fileNo left the index; an entry without `local_path` stays `[신규 규정]` when renumbered; owns the titles and body labels the skill reads |
 | `tools/parse_preview.py` | Playwright headless scraper: preview URL → RAW markdown |
 | `tools/extract_body.js` | `parse_preview.py`가 페이지에서 평가하는 DOM→텍스트/표 추출기 (`tools/tests/test_extract_body.py`가 로컬 fixture로 검증) |
 | `tools/reformat_regulation.py` | Rule-based RAW → repository format converter |
