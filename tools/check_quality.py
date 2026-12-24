@@ -12,7 +12,7 @@ import re
 import sys
 from pathlib import Path
 
-from reformat_regulation import _UNIT_RE
+from reformat_regulation import unnormalized_chars
 from taxonomy import AUDIENCE_SET, AUDIENCES, DOMAIN_SET, DOMAINS
 
 ROOT = Path(__file__).parent.parent
@@ -90,17 +90,15 @@ def main() -> None:
             sys.exit(1)
         return
 
-    registered_paths: set[Path] = set(path_to_name.keys())
-
     # JSON 무결성(=taxonomy 태그 검증)은 규정 md 변경 여부와 무관하므로
     # PR 모드에서도 검사한다 — 봇이 시딩한 빈 태그를 잡는 유일한 경로다
-    _check_json_integrity(regulations, registered_paths)
+    _check_json_integrity(regulations)
 
     if not pr_mode:
-        _check_unregistered_files(registered_paths)
+        _check_unregistered_files(set(path_to_name))
         _check_all_markdown(regulations, ROOT)
     else:
-        _check_pr_files(file_list or [], path_to_name, registered_paths, ROOT)
+        _check_pr_files(file_list or [], path_to_name, ROOT)
 
     # 축 어휘 동기화는 규정 md 변경 여부와 무관하므로 두 모드 모두에서 검사한다
     _check_agent_prompt_axes()
@@ -153,9 +151,7 @@ def _check_agent_prompt_axes() -> None:
             ok(f"{label} {len(expected)}개 일치")
 
 
-def _check_json_integrity(
-    regulations: list[dict], registered_paths: set[Path]
-) -> None:
+def _check_json_integrity(regulations: list[dict]) -> None:
     print("\n[1] regulations.json integrity")
     seen_file_no: dict[int, str] = {}
 
@@ -236,7 +232,6 @@ def _check_all_markdown(regulations: list[dict], root: Path) -> None:
 def _check_pr_files(
     files: list[str],
     path_to_name: dict[Path, tuple[str, str | None]],
-    registered_paths: set[Path],
     root: Path,
 ) -> None:
     md_files = [root / f for f in files if f.endswith(".md") and f.startswith("규정/")]
@@ -249,7 +244,7 @@ def _check_pr_files(
     for path in md_files:
         if not path.exists():
             continue  # deleted file — skip
-        if path not in registered_paths:
+        if path not in path_to_name:
             err(f"{path.relative_to(root)}: regulations.json 미등록")
             fail_count += 1
             continue
@@ -264,46 +259,42 @@ def _check_pr_files(
 def _check_md_file(
     path: Path, name: str, root: Path, official_name: str | None = None
 ) -> bool:
-    """Returns True if any check failed."""
-    rel = path.relative_to(root)
-    text = path.read_text(encoding="utf-8")
-    failed = False
+    """Report every problem in one regulation file. Returns True if there was any."""
+    where = path.relative_to(root)
+    problems = _md_problems(path.read_text(encoding="utf-8"), name, official_name)
+    for line, message in problems:
+        err(f"{where}:{line}: {message}" if line else f"{where}: {message}")
+    return bool(problems)
 
-    if _check_body_title(rel, text, official_name or name):
-        failed = True
 
+def _md_problems(
+    text: str, name: str, official_name: str | None = None
+) -> list[tuple[int | None, str]]:
+    """Return (line number or None, message) for each quality rule the text breaks."""
+    problems: list[tuple[int | None, str]] = []
+
+    title = _body_title_mismatch(text, official_name or name)
+    if title:
+        problems.append(title)
     if not text.startswith(f"# {name}"):
-        err(f"{rel}: 첫 줄이 '# {name}'으로 시작하지 않음")
-        failed = True
+        problems.append((None, f"첫 줄이 '# {name}'으로 시작하지 않음"))
     if len(text) < 100:
-        err(f"{rel}: 파일 길이 {len(text)}자 (100자 미만)")
-        failed = True
+        problems.append((None, f"파일 길이 {len(text)}자 (100자 미만)"))
     if "\n## " not in text and not text.startswith("## "):
-        err(f"{rel}: '## ' 헤더 없음")
-        failed = True
+        problems.append((None, "'## ' 헤더 없음"))
     plain = _PLAIN_APPENDIX_RE.findall(text)
     if plain:
-        err(
-            f"{rel}: 부칙 {len(plain)}건이 헤더가 아닌 평문으로 남음 "
-            "— reformat_regulation.py 로 재생성 필요"
-        )
-        failed = True
-    if "․" in text:
-        count = text.count("․")
-        err(f"{rel}: U+2024(ONE DOT LEADER) {count}개 — U+00B7(·)로 교체 필요")
-        failed = True
-    # Also enforce normalized units for manually replaced blocks that bypass
-    # the RAW-to-Markdown conversion path.
-    units = _UNIT_RE.findall(text)
-    if units:
-        err(f"{rel}: 면적 단위 {len(units)}건이 합자(㎡/㎠/㎢)가 아님 — _normalize_chars() 적용 필요")
-        failed = True
-
-    return failed
+        problems.append((
+            None,
+            f"부칙 {len(plain)}건이 헤더가 아닌 평문으로 남음 "
+            "— reformat_regulation.py 로 재생성 필요",
+        ))
+    problems.extend((None, message) for message in unnormalized_chars(text))
+    return problems
 
 
-def _check_body_title(rel: Path, text: str, expected: str) -> bool:
-    """본문에 남은 규정 정식명이 기대 이름과 다른지 검사.
+def _body_title_mismatch(text: str, expected: str) -> tuple[int, str] | None:
+    """본문에 남은 규정 정식명이 기대 이름과 다르면 (줄 번호, 메시지) 를 돌려준다.
 
     첫 줄(`# <name>`)은 스킬이 직접 써 넣으므로 오파싱을 잡지 못한다.
     파서가 원문에서 넘긴 제목 줄이 실제 문서의 신원이다.
@@ -313,19 +304,16 @@ def _check_body_title(rel: Path, text: str, expected: str) -> bool:
         found = line.strip()
         if not _TITLE_LINE_RE.match(found):
             continue
-        got = _norm(found)
         # 부분일치를 허용하면 「…규정」으로 등록된 자리에 「…규정 시행세칙」을
         # 파싱해도 통과한다 — 이 검사가 잡아야 할 바로 그 오파싱이다.
         # 목록명과 정식명이 다른 규정은 official_name 으로 맞춘다.
-        if got == want:
-            continue
-        err(
-            f"{rel}:{i}: 본문 규정명 {found!r} 이 {expected!r} 과 불일치 "
-            "— 다른 fileNo 를 파싱했거나 regulations.json 의 name 이 틀렸을 수 있음 "
-            "(정식명이 목록명과 다른 규정은 official_name 필드로 명시)"
-        )
-        return True
-    return False
+        if _norm(found) != want:
+            return i, (
+                f"본문 규정명 {found!r} 이 {expected!r} 과 불일치 "
+                "— 다른 fileNo 를 파싱했거나 regulations.json 의 name 이 틀렸을 수 있음 "
+                "(정식명이 목록명과 다른 규정은 official_name 필드로 명시)"
+            )
+    return None
 
 
 if __name__ == "__main__":

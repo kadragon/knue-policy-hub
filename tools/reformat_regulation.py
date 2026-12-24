@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 # 노이즈 패턴 — 조용히 제거
@@ -75,7 +76,7 @@ def _table_row_as_history(line: str) -> str | None:
 
 
 # 원문이 쓰는 유사 문자 → 저장소 표준 문자.
-# check_quality.py 가 U+2024 를 오류로 잡으므로 변환 단계에서 정규화한다.
+# check_quality.py 가 남은 문자를 unnormalized_chars() 로 잡으므로 변환 단계에서 정규화한다.
 _CHAR_FIXES = {
     "\u2024": "\u00b7",  # ONE DOT LEADER → MIDDLE DOT
 }
@@ -90,6 +91,26 @@ def _normalize_chars(text: str) -> str:
     for bad, good in _CHAR_FIXES.items():
         text = text.replace(bad, good)
     return _UNIT_RE.sub(lambda m: _UNIT_SQUARED[(m.group(1) or "").lower()], text)
+
+
+def unnormalized_chars(text: str) -> list[str]:
+    """Describe what _normalize_chars() would still change; empty when nothing.
+
+    check_quality.py reports these, so manually replaced blocks that bypass the
+    RAW-to-Markdown conversion path are held to the same rules.
+    """
+    problems = [
+        f"U+{ord(bad):04X}({unicodedata.name(bad)}) {text.count(bad)}개 "
+        f"— U+{ord(good):04X}({good})로 교체 필요"
+        for bad, good in _CHAR_FIXES.items()
+        if bad in text
+    ]
+    units = _UNIT_RE.findall(text)
+    if units:
+        problems.append(
+            f"면적 단위 {len(units)}건이 합자(㎡/㎠/㎢)가 아님 — _normalize_chars() 적용 필요"
+        )
+    return problems
 
 
 def _norm_title(text: str) -> str:
