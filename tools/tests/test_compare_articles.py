@@ -117,6 +117,22 @@ def test_duplicate_number_is_reported_and_other_articles_still_compared(tmp_path
     assert "번호가 중복되어 짝을 맞출 수 없는 조문은 비교하지 않았습니다: 제1조" in page
 
 
+@pytest.mark.parametrize("duplicated_in", ["이전", "이후"])
+def test_number_duplicated_in_one_file_is_left_out_on_both_sides(tmp_path, duplicated_in):
+    # 제1조 heads two articles in one file and one in the other.
+    twice = ("### 제1조(목적)\n\n가.\n", "### 제1조(정의)\n\n나.\n")
+    once = twice[:1]
+    old_dup, new_dup = (twice, once) if duplicated_in == "이전" else (once, twice)
+    old = _md(*old_dup, "### 제2조(위임)\n\n옛 위임.\n")
+    new = _md(*new_dup, "### 제2조(위임)\n\n새 위임.\n")
+    page = _compare(old, new, tmp_path)
+    assert _rows(page) == ["modified"]
+    assert (
+        f"{duplicated_in} 파일에서 번호가 중복되어 짝을 맞출 수 없는 조문은 비교하지 않았습니다: 제1조"
+        in page
+    )
+
+
 def test_unformatted_input_is_rejected():
     with pytest.raises(ValueError, match="no body articles found"):
         compare_articles.parse_articles("제1조(목적) 이 규정은...\n", "raw.md")

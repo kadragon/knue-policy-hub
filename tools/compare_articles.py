@@ -127,11 +127,10 @@ def parse_articles(text: str, source: str) -> Version:
     return Version(source, title, articles, ambiguous)
 
 
-def diff_articles(
-    old: dict[str, Article], new: dict[str, Article], ignore_whitespace: bool = False
-) -> list[Change]:
+def diff_articles(old: Version, new: Version, ignore_whitespace: bool = False) -> list[Change]:
     """Added, deleted and modified articles; unchanged ones are omitted.
 
+    A number that is ambiguous in either file is left out on both sides.
     With ignore_whitespace, all whitespace (line breaks included) is dropped when deciding
     whether an article changed; the displayed text keeps its original lines.
     """
@@ -139,15 +138,18 @@ def diff_articles(
     def key(article: Article) -> str:
         return re.sub(r"\s+", "", article.text) if ignore_whitespace else article.text
 
+    ambiguous = {*old.ambiguous, *new.ambiguous}
     changes: list[Change] = []
-    for number, article in old.items():
-        other = new.get(number)
+    for number, article in old.articles.items():
+        if number in ambiguous:
+            continue
+        other = new.articles.get(number)
         if other is None:
             changes.append(Change(DELETED, number, article.text, ""))
         elif key(other) != key(article):
             changes.append(Change(MODIFIED, number, article.text, other.text))
-    for number, article in new.items():
-        if number not in old:
+    for number, article in new.articles.items():
+        if number not in old.articles and number not in ambiguous:
             changes.append(Change(ADDED, number, "", article.text))
     return sorted(changes, key=lambda c: _sort_key(c.number))
 
@@ -219,7 +221,7 @@ def render_html(
 def compare_files(old_path: Path, new_path: Path, ignore_whitespace: bool = False) -> str:
     old = parse_articles(old_path.read_text(encoding="utf-8"), str(old_path))
     new = parse_articles(new_path.read_text(encoding="utf-8"), str(new_path))
-    changes = diff_articles(old.articles, new.articles, ignore_whitespace)
+    changes = diff_articles(old, new, ignore_whitespace)
     return render_html(changes, old, new, ignore_whitespace)
 
 
