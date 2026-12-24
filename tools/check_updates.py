@@ -14,6 +14,7 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 import httpx
 from bs4 import BeautifulSoup
@@ -26,6 +27,23 @@ REVISION_PARSE_ATTEMPTS = 2
 
 # "2026. 2. 27." 형태의 날짜. 제정/개정 이력, 조문 내 <개정 …>, 부칙 모두에 쓰인다.
 DATE_RE = re.compile(r"(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})\.")
+
+
+class Changes(NamedTuple):
+    """How the website list differs from the stored index.
+
+    changed: fileNo가 변경된 규정 (이름 기준 매칭)
+    new: 웹에만 존재하는 규정 (새로 추가된 fileNo)
+    removed: 저장소에만 존재하는 규정 (웹에서 삭제됨)
+    """
+
+    changed: list[dict]
+    new: list[dict]
+    removed: list[dict]
+
+    @property
+    def total(self) -> int:
+        return len(self.changed) + len(self.new) + len(self.removed)
 
 
 def load_regulations() -> dict:
@@ -91,17 +109,8 @@ def warn_duplicate_titles(dups: dict[str, list[int]]) -> None:
         )
 
 
-def compare(
-    stored: list[dict], web: dict[int, str]
-) -> tuple[list[dict], list[dict], list[dict]]:
-    """저장된 데이터와 웹 데이터를 비교합니다.
-
-    Returns:
-        (changed, new, removed) 튜플
-        - changed: fileNo가 변경된 규정 (이름 기준 매칭)
-        - new: 웹에만 존재하는 규정 (새로 추가된 fileNo)
-        - removed: 저장소에만 존재하는 규정 (웹에서 삭제됨)
-    """
+def compare(stored: list[dict], web: dict[int, str]) -> Changes:
+    """저장된 데이터와 웹 데이터를 비교합니다."""
     stored_by_file_no: dict[int, dict] = {r["file_no"]: r for r in stored}
     stored_file_nos = set(stored_by_file_no.keys())
     web_file_nos = set(web.keys())
@@ -153,7 +162,7 @@ def compare(
             "file_no": fno,
         })
 
-    return changed, actually_new, actually_removed
+    return Changes(changed, actually_new, actually_removed)
 
 
 def latest_date(text: str) -> str | None:
@@ -261,85 +270,70 @@ def print_revision_report(revised: list[dict], unknown: list[dict], total: int) 
         print()
 
 
-def print_text_report(
-    changed: list[dict],
-    new: list[dict],
-    removed: list[dict],
-    web_count: int,
-    stored_count: int,
-) -> None:
+def print_text_report(changes: Changes, web_count: int, stored_count: int) -> None:
     print(f"웹사이트 규정 수: {web_count}개")
     print(f"저장된 규정 수: {stored_count}개")
     print()
 
-    if not changed and not new and not removed:
+    if not changes.total:
         print("변경 사항 없음")
         return
 
-    if changed:
-        print(f"=== fileNo 변경 ({len(changed)}건) ===")
-        for c in changed:
+    if changes.changed:
+        print(f"=== fileNo 변경 ({len(changes.changed)}건) ===")
+        for c in changes.changed:
             print(f"  {c['name']}")
             print(f"    {c['old_file_no']} → {c['new_file_no']}")
         print()
 
-    if new:
-        print(f"=== 신규 규정 ({len(new)}건) ===")
-        for n in new:
+    if changes.new:
+        print(f"=== 신규 규정 ({len(changes.new)}건) ===")
+        for n in changes.new:
             print(f"  {n['name']} (fileNo={n['file_no']})")
         print()
 
-    if removed:
-        print(f"=== 삭제된 규정 ({len(removed)}건) ===")
-        for r in removed:
+    if changes.removed:
+        print(f"=== 삭제된 규정 ({len(changes.removed)}건) ===")
+        for r in changes.removed:
             print(f"  {r['name']} (fileNo={r['file_no']})")
         print()
 
 
 def print_json_report(
-    changed: list[dict],
-    new: list[dict],
-    removed: list[dict],
+    changes: Changes,
     web_count: int,
     stored_count: int,
-    duplicate_titles: dict[str, list[int]] | None = None,
-    revised: list[dict] | None = None,
-    revision_unknown: list[dict] | None = None,
+    duplicate_titles: dict[str, list[int]],
+    revised: list[dict],
+    revision_unknown: list[dict],
 ) -> None:
     report = {
         "web_count": web_count,
         "stored_count": stored_count,
-        "changed": changed,
-        "new": new,
-        "removed": removed,
-        "duplicate_titles": duplicate_titles or {},
-        "revised": revised or [],
-        "revision_unknown": revision_unknown or [],
+        **changes._asdict(),
+        "duplicate_titles": duplicate_titles,
+        "revised": revised,
+        "revision_unknown": revision_unknown,
     }
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
 
-def apply_updates(
-    data: dict,
-    changed: list[dict],
-    new: list[dict],
-    removed: list[dict],
-) -> None:
+def apply_updates(data: dict, changes: Changes) -> None:
     """변경 사항을 regulations.json에 반영합니다."""
     regulations = data["regulations"]
 
     # fileNo 변경 적용
-    by_old_fno = {c["old_file_no"]: c["new_file_no"] for c in changed}
+    by_old_fno = {c["old_file_no"]: c["new_file_no"] for c in changes.changed}
     for reg in regulations:
         if reg["file_no"] in by_old_fno:
             reg["file_no"] = by_old_fno[reg["file_no"]]
 
     # 삭제된 규정 제거
-    removed_fnos = {r["file_no"] for r in removed}
+    removed_fnos = {r["file_no"] for r in changes.removed}
     regulations = [r for r in regulations if r["file_no"] not in removed_fnos]
 
     # 신규 규정 추가
-    for n in new:
+    for n in changes.new:
         # domain/audience는 빈 값으로 시딩 — check_quality.py가 태그 누락을 잡는다
         regulations.append({
             "name": n["name"],
@@ -402,7 +396,7 @@ def main() -> None:
 
     duplicates = duplicate_titles(web)
     warn_duplicate_titles(duplicates)
-    changed, new, removed = compare(stored, web)
+    changes = compare(stored, web)
 
     revised: list[dict] = []
     revision_unknown: list[dict] = []
@@ -413,9 +407,7 @@ def main() -> None:
 
     if args.json_output:
         print_json_report(
-            changed,
-            new,
-            removed,
+            changes,
             len(web),
             len(stored),
             duplicates,
@@ -423,15 +415,14 @@ def main() -> None:
             revision_unknown,
         )
     else:
-        print_text_report(changed, new, removed, len(web), len(stored))
+        print_text_report(changes, len(web), len(stored))
         if args.check_revisions:
             print_revision_report(revised, revision_unknown, len(targets))
 
-    if args.update and (changed or new or removed):
-        apply_updates(data, changed, new, removed)
+    if args.update and changes.total:
+        apply_updates(data, changes)
         if not args.json_output:
-            total = len(changed) + len(new) + len(removed)
-            print(f"regulations.json 업데이트 완료 ({total}건 반영)")
+            print(f"regulations.json 업데이트 완료 ({changes.total}건 반영)")
 
 
 if __name__ == "__main__":
