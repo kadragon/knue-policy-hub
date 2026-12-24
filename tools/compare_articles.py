@@ -41,6 +41,16 @@ class Change:
     new: str
 
 
+@dataclass(frozen=True)
+class Version:
+    """One parsed regulation file."""
+
+    source: str  # shown to the reader, normally the file path
+    title: str  # H1
+    articles: dict[str, Article]  # by number, in document order
+    ambiguous: list[str]  # numbers that head more than one body article
+
+
 def _normalize_number(raw: str) -> str:
     return re.sub(r"\s+", "", raw)
 
@@ -49,11 +59,11 @@ def _normalize_line(line: str) -> str:
     return re.sub(r"\s+", " ", line).strip()
 
 
-def parse_articles(text: str, source: str = "input") -> tuple[str, dict[str, Article], list[str]]:
-    """Return (H1 title, articles in document order, ambiguous article numbers).
+def parse_articles(text: str, source: str) -> Version:
+    """Split one regulation file into its body articles.
 
     A number that heads more than one body article cannot be paired safely, so it
-    is left out of the articles and reported in the third item instead.
+    is left out of the articles and reported as ambiguous instead.
     Raises ValueError when no body article is found (e.g. unformatted input).
     """
     title = ""
@@ -114,7 +124,7 @@ def parse_articles(text: str, source: str = "input") -> tuple[str, dict[str, Art
     flush()
     if not articles and not ambiguous:
         raise ValueError(f"{source}: no body articles found (expects reformatted markdown headings)")
-    return title, articles, ambiguous
+    return Version(source, title, articles, ambiguous)
 
 
 def diff_articles(
@@ -163,14 +173,7 @@ _KIND_CLASS = {ADDED: "added", DELETED: "deleted", MODIFIED: "modified"}
 
 
 def render_html(
-    changes: list[Change],
-    old_label: str,
-    new_label: str,
-    old_title: str = "",
-    new_title: str = "",
-    old_ambiguous: list[str] | None = None,
-    new_ambiguous: list[str] | None = None,
-    ignore_whitespace: bool = False,
+    changes: list[Change], old: Version, new: Version, ignore_whitespace: bool = False
 ) -> str:
     e = html.escape
     counts = {k: sum(1 for c in changes if c.kind == k) for k in (MODIFIED, ADDED, DELETED)}
@@ -191,9 +194,9 @@ def render_html(
     ]
     if ignore_whitespace:
         notices.append("줄바꿈·띄어쓰기 차이는 무시했습니다(띄어쓰기나 항·호 구분 줄바꿈만 바뀐 개정은 표시되지 않음)")
-    if old_title and new_title and old_title != new_title:
-        notices.append(f"주의: 두 파일의 규정명이 다릅니다 ({old_title} / {new_title}).")
-    for label, numbers in (("이전", old_ambiguous), ("이후", new_ambiguous)):
+    if old.title and new.title and old.title != new.title:
+        notices.append(f"주의: 두 파일의 규정명이 다릅니다 ({old.title} / {new.title}).")
+    for label, numbers in (("이전", old.ambiguous), ("이후", new.ambiguous)):
         if numbers:
             notices.append(
                 f"주의: {label} 파일에서 번호가 중복되어 짝을 맞출 수 없는 조문은 비교하지 않았습니다: "
@@ -203,8 +206,8 @@ def render_html(
         '<!DOCTYPE html>\n<html lang="ko"><head><meta charset="utf-8">'
         "<title>조문별 신구 검토표</title>"
         f"<style>{_CSS}</style></head><body>\n"
-        f"<h1>{e(new_title or old_title or '규정')} 조문별 신구 검토표</h1>\n"
-        f"<p>이전: {e(old_label)}<br>이후: {e(new_label)}</p>\n"
+        f"<h1>{e(new.title or old.title or '규정')} 조문별 신구 검토표</h1>\n"
+        f"<p>이전: {e(old.source)}<br>이후: {e(new.source)}</p>\n"
         f"<p>수정 {counts[MODIFIED]}건 · 추가 {counts[ADDED]}건 · 삭제 {counts[DELETED]}건</p>\n"
         + "".join(f'<p class="notice">{e(n)}</p>\n' for n in notices)
         + '<table><thead><tr><th class="kind">구분</th><th class="num">조문</th><th>이전</th><th>이후</th></tr></thead>\n<tbody>\n'
@@ -214,13 +217,10 @@ def render_html(
 
 
 def compare_files(old_path: Path, new_path: Path, ignore_whitespace: bool = False) -> str:
-    old_title, old_articles, old_dup = parse_articles(old_path.read_text(encoding="utf-8"), str(old_path))
-    new_title, new_articles, new_dup = parse_articles(new_path.read_text(encoding="utf-8"), str(new_path))
-    return render_html(
-        diff_articles(old_articles, new_articles, ignore_whitespace),
-        str(old_path), str(new_path), old_title, new_title, old_dup, new_dup,
-        ignore_whitespace,
-    )
+    old = parse_articles(old_path.read_text(encoding="utf-8"), str(old_path))
+    new = parse_articles(new_path.read_text(encoding="utf-8"), str(new_path))
+    changes = diff_articles(old.articles, new.articles, ignore_whitespace)
+    return render_html(changes, old, new, ignore_whitespace)
 
 
 def _same_file(path: Path, others: list[Path]) -> bool:

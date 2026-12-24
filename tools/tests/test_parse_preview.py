@@ -70,8 +70,8 @@ def test_incomplete_preview_uses_official_hwp(parser_page, hwp_download, monkeyp
     monkeypatch.setattr(type(page), "goto", lambda self, *a, **kw: self.set_content(
         '<iframe id="innerWrap" srcdoc="<div id=content_body>Partial</div>"></iframe>'
     ))
-    result = parse_preview.parse_preview(1598)
-    assert result.markdown == "Official title\n| Header |\n|---|\n| Final cell |\nLast article\n"
+    markdown = parse_preview.parse_preview(1598)
+    assert markdown == "Official title\n| Header |\n|---|\n| Final cell |\nLast article\n"
     assert hwp_download["urls"] == [parse_preview.DOWNLOAD_URL.format(file_no=1598)]
 
 
@@ -85,7 +85,7 @@ def test_complete_preview_does_not_download_hwp(parser_page, monkeypatch):
 
     monkeypatch.setattr(type(page), "goto", navigate)
     monkeypatch.setattr(parse_preview, "_recover_hwp", lambda *a: pytest.fail("Unexpected download"), raising=False)
-    assert parse_preview.parse_preview(1).markdown == "Complete\n"
+    assert parse_preview.parse_preview(1) == "Complete\n"
 
 
 def test_failed_recovery_never_returns_partial_preview(parser_page, monkeypatch):

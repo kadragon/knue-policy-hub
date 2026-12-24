@@ -220,7 +220,7 @@ def _revision_of(reg: dict) -> dict:
     # 미리보기 페이지는 간헐적으로 networkidle 타임아웃이 난다 — 한 번 재시도한다.
     for attempt in range(REVISION_PARSE_ATTEMPTS):
         try:
-            result["site_date"] = latest_date(parse_preview(reg["file_no"]).markdown)
+            result["site_date"] = latest_date(parse_preview(reg["file_no"]))
             break
         except Exception as exc:  # noqa: BLE001 - 파싱 실패는 개별 규정만 건너뛴다
             if attempt == REVISION_PARSE_ATTEMPTS - 1:
