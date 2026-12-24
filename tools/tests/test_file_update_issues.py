@@ -15,7 +15,8 @@ REPORT = {
     "changed": [{"name": "규정 A", "old_file_no": 1, "new_file_no": 11,
                  "section": "제1편/제1장", "local_path": "규정/규정 A.md"}],
     "new": [{"name": "규정 B", "file_no": 12}],
-    "removed": [{"name": "규정 C", "file_no": 3, "section": "제2편/제1장"}],
+    "removed": [{"name": "규정 C", "file_no": 3, "section": "제2편/제1장",
+                 "local_path": "규정/규정 C.md"}],
 }
 
 
@@ -29,8 +30,7 @@ def gh(monkeypatch):
         code = 1 if action in ("label create", state["fail"]) else 0
         if check and code:
             raise subprocess.CalledProcessError(code, command)
-        # Like GitHub's phrase search, this also returns longer titles.
-        found = [i for i in state["open"] if action == "issue list" and i["title"].startswith(command[4].split('"')[1])]
+        found = state["open"] if action == "issue list" else []
         return SimpleNamespace(returncode=code, stdout=json.dumps(found))
 
     monkeypatch.setattr(file_update_issues.subprocess, "run", run)
@@ -85,6 +85,68 @@ def test_newer_file_number_replaces_the_outdated_open_issue(gh):
     file_update_issues.file_issues(report, "2026-12-28")
     assert commands(gh, "create") == []
     assert [c[3] for c in commands(gh, "close")] == ["7"]
+
+
+def report_of(**kinds):
+    return {"changed": [], "new": [], "removed": [], **kinds}
+
+
+def closed(gh):
+    return [c[3] for c in commands(gh, "close")]
+
+
+def test_renumbered_regulation_without_markdown_stays_a_new_regulation_issue(gh):
+    title = "[신규 규정] 규정 B"
+    gh["open"].append(open_issue(7, title, "- **fileNo**: 12"))
+    report = report_of(changed=[{"name": "규정 B", "old_file_no": 12, "new_file_no": 13,
+                                 "section": "", "local_path": None}])
+
+    file_update_issues.file_issues(report, "2026-12-21")
+    [created] = commands(gh, "create")
+    assert created[4] == title and "- **fileNo**: 13\n" in created[-1]
+    assert closed(gh) == ["7"]
+    assert gh["calls"].index(created) < gh["calls"].index(commands(gh, "close")[0])
+
+    # A rerun of the same report must keep the issue it filed.
+    gh["calls"].clear()
+    gh["open"][:] = [open_issue(9, title, created[-1])]
+    file_update_issues.file_issues(report, "2026-12-28")
+    assert commands(gh, "create") == [] and closed(gh) == []
+
+
+def test_change_closes_the_new_regulation_issue_left_open(gh):
+    gh["open"].append(open_issue(7, "[신규 규정] 규정 A", "- **fileNo**: 1"))
+    file_update_issues.file_issues(report_of(changed=REPORT["changed"]), "2026-12-21")
+    assert [c[4] for c in commands(gh, "create")] == ["[규정 변경] 규정 A"]
+    assert closed(gh) == ["7"]
+
+
+def test_removal_closes_the_open_change_issue(gh):
+    gh["open"] += [
+        open_issue(7, "[규정 변경] 규정 C", "- **이전 fileNo**: 2\n- **새 fileNo**: 3"),
+        # Filed by a run that failed before the index was pushed.
+        open_issue(8, "[규정 변경] 규정 C", "- **이전 fileNo**: 3\n- **새 fileNo**: 4"),
+        # The list can give another regulation the same name, and longer names share a prefix.
+        open_issue(9, "[신규 규정] 규정 C", "- **fileNo**: 30"),
+        open_issue(10, "[규정 변경] 규정 C 시행세칙", "- **새 fileNo**: 3"),
+    ]
+    file_update_issues.file_issues(report_of(removed=REPORT["removed"]), "2026-12-21")
+    [created] = commands(gh, "create")
+    assert created[4] == "[규정 삭제] 규정 C"
+    assert closed(gh) == ["7", "8"]
+    assert gh["calls"].index(created) < gh["calls"].index(commands(gh, "close")[0])
+
+
+def test_removal_without_markdown_only_closes_the_new_regulation_issue(gh):
+    gh["open"] += [
+        open_issue(7, "[신규 규정] 규정 B", "- **fileNo**: 12"),
+        # The file of an earlier registration still has to be deleted.
+        open_issue(8, "[규정 삭제] 규정 B", "- **분류**: 제1편/제1장\n- **기존 fileNo**: 5"),
+    ]
+    report = report_of(removed=[{"name": "규정 B", "file_no": 12, "section": "", "local_path": None}])
+    file_update_issues.file_issues(report, "2026-12-21")
+    assert commands(gh, "create") == []
+    assert closed(gh) == ["7"]
 
 
 @pytest.mark.parametrize("action,calls", [("issue list", 2), ("issue create", 3)])

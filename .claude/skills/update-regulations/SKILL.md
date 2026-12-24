@@ -56,7 +56,7 @@ gh issue list --label regulation-update --state open --limit 200 \
 > **중요 — regulations.json 선(先)갱신 상태**  
 > The weekly workflow runs `check_updates.py --json --update` once, creates issues from the report and pushes the matching index only after issue creation succeeds. Check that the workflow completed successfully before processing its issues.
 > - **변경 이슈**: 엔트리의 `file_no` 는 이미 `새 fileNo` 로 바뀌어 있다(그 외 필드 `name`/`section`/`local_path` 는 유지). 마크다운 파일만 아직 구버전이다.  
-> - **신규 이슈**: 엔트리가 이미 추가돼 있으며 `section=""`, `domain=""`, `audience=[]`, `local_path=null`. 마크다운 파일은 없다. 이 스킬이 `section`/`domain`/`audience` 를 결정해 채우고 파일을 생성한다.  
+> - **신규 이슈**: 엔트리가 이미 추가돼 있으며 `section=""`, `domain=""`, `audience=[]`, `local_path=null`. 마크다운 파일은 없다. 이 스킬이 `section`/`domain`/`audience` 를 결정해 채우고 파일을 생성한다. 파일을 만들기 전에 fileNo 가 다시 바뀌면 `[신규 규정]` 이슈가 새 fileNo 로 교체된다.  
 > - **삭제 이슈**: 엔트리는 이미 제거됐다. 마크다운 파일만 남아 있을 수 있다. 이슈 body 의 `규정명 + 분류` 로 `규정/<section>/<name>.md` 를 역산해 삭제한다.
 
 ### 3. 삭제 이슈 처리 (per issue)

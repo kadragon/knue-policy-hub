@@ -2,9 +2,11 @@
 
 Usage: python file_update_issues.py REPORT.json
 
-Requires an authenticated `gh`. A change whose issue is already open is skipped. When the open
-issue names an older fileNo, a new issue replaces it and the outdated one is closed. The
-update-regulations skill reads the titles and body labels, so keep both in sync with it.
+Requires an authenticated `gh`. A change whose issue is already open is skipped. Open issues that
+name a fileNo the regulation no longer has are closed once their replacement exists. A regulation
+whose Markdown was never created (`local_path` is null) stays a new regulation when its fileNo
+changes, and needs no deletion issue when it is removed. The update-regulations skill reads the
+titles and body labels, so keep both in sync with it.
 """
 
 from __future__ import annotations
@@ -32,15 +34,29 @@ _KINDS = (
     )),
 )
 
+_FILE_NO = re.compile(r"fileNo\*\*: *(\d+)")
 # The fileNo the skill processes; "이전 fileNo" is history only.
 _CURRENT_FILE_NO = re.compile(r"\*\*(?:새 |기존 )?fileNo\*\*: *(\d+)")
+
+
+def _by_required_work(report: dict) -> dict:
+    """Regroup the entries by the work left for the skill, which needs a Markdown file to act on."""
+    return {
+        "changed": [c for c in report["changed"] if c["local_path"]],
+        "new": report["new"] + [
+            {"name": c["name"], "file_no": c["new_file_no"]}
+            for c in report["changed"] if not c["local_path"]
+        ],
+        "removed": [r for r in report["removed"] if r["local_path"]],
+    }
 
 
 def issues_for(report: dict, today: str) -> list[tuple[str, str]]:
     """Return the (title, body) of every issue the report calls for, in filing order."""
     issues = []
+    work = _by_required_work(report)
     for key, prefix, heading, fields in _KINDS:
-        for entry in report[key]:
+        for entry in work[key]:
             lines = [f"- **{label}**: {entry[field]}" for label, field in fields]
             lines.append(f"- **감지일**: {today}")
             issues.append((f"{prefix} {entry['name']}", "\n".join([f"## {heading}", "", *lines])))
@@ -52,14 +68,34 @@ def _current_file_no(body: str) -> str | None:
     return match[1] if match else None
 
 
-def _open_issues(title: str) -> list[dict]:
-    """Return the open update issues with exactly this title; the search also matches longer ones."""
+def _open_issues() -> list[dict]:
     found = subprocess.run(
-        ["gh", "issue", "list", "--search", f'"{title}" in:title', "--label", LABEL,
-         "--state", "open", "--limit", "100", "--json", "number,title,body"],
+        ["gh", "issue", "list", "--label", LABEL, "--state", "open", "--limit", "1000",
+         "--json", "number,title,body"],
         stdout=subprocess.PIPE, encoding="utf-8", check=True,
     )
-    return [issue for issue in json.loads(found.stdout) if issue["title"] == title]
+    return json.loads(found.stdout)
+
+
+def _outdated(report: dict, wanted: set[tuple[str, str | None]], open_issues: list[dict]) -> list[dict]:
+    """Return the open issues that the report's changes leave without work to do."""
+    # Match the replaced fileNo too: the site can list two regulations under one name.
+    # A deletion issue is never matched here, because its file still has to be deleted.
+    replaced = {
+        (f"{prefix} {entry['name']}", str(entry[field]))
+        for key, field in (("changed", "old_file_no"), ("removed", "file_no"))
+        for entry in report[key]
+        for prefix in ("[규정 변경]", "[신규 규정]")
+    }
+    wanted_titles = {title for title, _ in wanted}
+    outdated = []
+    for issue in open_issues:
+        title, body = issue["title"], issue["body"]
+        if (title, _current_file_no(body)) in wanted:
+            continue
+        if title in wanted_titles or any((title, number) in replaced for number in _FILE_NO.findall(body)):
+            outdated.append(issue)
+    return outdated
 
 
 def file_issues(report: dict, today: str) -> None:
@@ -69,25 +105,27 @@ def file_issues(report: dict, today: str) -> None:
         ["gh", "label", "create", LABEL, "--color", "d93f0b", "--description", "규정 변경 감지"],
         stderr=subprocess.DEVNULL,
     )
+    open_issues = _open_issues()
+    already_open = {(i["title"], _current_file_no(i["body"])) for i in open_issues}
+    wanted = set()
     for title, body in issues_for(report, today):
-        file_no = _current_file_no(body)
-        found = _open_issues(title)
-        outdated = [i for i in found if _current_file_no(i["body"]) != file_no]
-        if len(outdated) < len(found):
+        key = (title, _current_file_no(body))
+        wanted.add(key)
+        if key in already_open:
             print(f"Skip duplicate: {title}", flush=True)
         else:
             subprocess.run(
                 ["gh", "issue", "create", "--title", title, "--label", LABEL, "--body", body],
                 check=True,
             )
-        # Close only after the replacement exists, so a failure never loses the change.
-        for issue in outdated:
-            subprocess.run(
-                ["gh", "issue", "close", str(issue["number"]), "--reason", "not planned",
-                 "--comment", f"fileNo {file_no} 이(가) 새로 감지되어 종료합니다. "
-                              "같은 제목의 열린 이슈를 처리하세요."],
-                check=True,
-            )
+    # Close only after the replacements exist, so a failure never loses a change.
+    for issue in _outdated(report, wanted, open_issues):
+        subprocess.run(
+            ["gh", "issue", "close", str(issue["number"]), "--reason", "not planned",
+             "--comment", "이 규정의 fileNo 가 다시 바뀌었거나 웹 목록에서 삭제되어 종료합니다. "
+                          "같은 규정의 열린 이슈가 있으면 그 이슈를 처리하세요."],
+            check=True,
+        )
 
 
 def main() -> None:
