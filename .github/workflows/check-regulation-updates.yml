@@ -55,7 +55,9 @@ jobs:
       # Runs only after the push: an issue closed before a failed push could not be filed again.
       # A manual run on another branch must not close issues that main's index still needs.
       - name: Close outdated issues
-        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: uv run --project tools python tools/file_update_issues.py --close-outdated
+        # Compared in the shell because `==` in an `if:` expression ignores case.
+        run: |
+          [ "$GITHUB_REF" = "refs/heads/main" ] || exit 0
+          uv run --project tools python tools/file_update_issues.py --close-outdated
