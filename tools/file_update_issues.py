@@ -2,13 +2,15 @@
 
 Usage: python file_update_issues.py REPORT.json
 
-Requires an authenticated `gh`. A change whose issue is already open is skipped. The
+Requires an authenticated `gh`. A change whose issue is already open is skipped. When the open
+issue names an older fileNo, a new issue replaces it and the outdated one is closed. The
 update-regulations skill reads the titles and body labels, so keep both in sync with it.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -30,6 +32,9 @@ _KINDS = (
     )),
 )
 
+# The fileNo the skill processes; "이전 fileNo" is history only.
+_CURRENT_FILE_NO = re.compile(r"\*\*(?:새 |기존 )?fileNo\*\*: *(\d+)")
+
 
 def issues_for(report: dict, today: str) -> list[tuple[str, str]]:
     """Return the (title, body) of every issue the report calls for, in filing order."""
@@ -42,30 +47,47 @@ def issues_for(report: dict, today: str) -> list[tuple[str, str]]:
     return issues
 
 
-def _is_open(title: str) -> bool:
+def _current_file_no(body: str) -> str | None:
+    match = _CURRENT_FILE_NO.search(body)
+    return match[1] if match else None
+
+
+def _open_issues(title: str) -> list[dict]:
+    """Return the open update issues with exactly this title; the search also matches longer ones."""
     found = subprocess.run(
-        ["gh", "issue", "list", "--search", f'"{title}" in:title',
-         "--state", "open", "--json", "number", "--jq", "length"],
+        ["gh", "issue", "list", "--search", f'"{title}" in:title', "--label", LABEL,
+         "--state", "open", "--limit", "100", "--json", "number,title,body"],
         stdout=subprocess.PIPE, encoding="utf-8", check=True,
     )
-    return int(found.stdout) > 0
+    return [issue for issue in json.loads(found.stdout) if issue["title"] == title]
 
 
 def file_issues(report: dict, today: str) -> None:
-    """File the missing issues. Any gh lookup or creation failure raises."""
+    """File the missing issues and close outdated ones. Any gh failure on an issue raises."""
     # The label normally exists already, so a failure here is expected.
     subprocess.run(
         ["gh", "label", "create", LABEL, "--color", "d93f0b", "--description", "규정 변경 감지"],
         stderr=subprocess.DEVNULL,
     )
     for title, body in issues_for(report, today):
-        if _is_open(title):
+        file_no = _current_file_no(body)
+        found = _open_issues(title)
+        outdated = [i for i in found if _current_file_no(i["body"]) != file_no]
+        if len(outdated) < len(found):
             print(f"Skip duplicate: {title}", flush=True)
-            continue
-        subprocess.run(
-            ["gh", "issue", "create", "--title", title, "--label", LABEL, "--body", body],
-            check=True,
-        )
+        else:
+            subprocess.run(
+                ["gh", "issue", "create", "--title", title, "--label", LABEL, "--body", body],
+                check=True,
+            )
+        # Close only after the replacement exists, so a failure never loses the change.
+        for issue in outdated:
+            subprocess.run(
+                ["gh", "issue", "close", str(issue["number"]), "--reason", "not planned",
+                 "--comment", f"fileNo {file_no} 이(가) 새로 감지되어 종료합니다. "
+                              "같은 제목의 열린 이슈를 처리하세요."],
+                check=True,
+            )
 
 
 def main() -> None:
