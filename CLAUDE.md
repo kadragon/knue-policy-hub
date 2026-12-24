@@ -112,6 +112,7 @@ no U+2024) — read it rather than restating thresholds here.
 | File | Role |
 |------|------|
 | `tools/check_updates.py` | Scrapes KNUE site, diffs against `regulations.json`, optionally applies changes; `--check-revisions` also diffs revision dates |
+| `tools/file_update_issues.py` | Weekly CI step: `check_updates.py --json` report → one `regulation-update` issue per change, skipping titles already open; owns the titles and body labels the skill reads |
 | `tools/parse_preview.py` | Playwright headless scraper: preview URL → RAW markdown |
 | `tools/extract_body.js` | `parse_preview.py`가 페이지에서 평가하는 DOM→텍스트/표 추출기 (`tools/tests/test_extract_body.py`가 로컬 fixture로 검증) |
 | `tools/reformat_regulation.py` | Rule-based RAW → repository format converter |
