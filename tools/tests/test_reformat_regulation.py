@@ -64,6 +64,28 @@ def test_blank_lines_around_a_table_are_kept():
     assert body in result
 
 
+@pytest.mark.parametrize("line", [
+    "제2조 <삭제>",
+    "제2조 <삭제> <2008. 3. 1.>",
+    "제2조 삭제 <개정 2013. 6. 4., 삭제 2019. 8. 7.>",
+    "제2조의4 삭제 <신설 2012. 12. 11.><삭제 2021. 4. 21.>",
+    "제2조 삭제〈2022. 6. 30〉",
+])
+def test_deleted_article_without_a_title_gets_its_own_heading(line):
+    result = reformat(f"{NAME}\n제1조(목적) 시험\n{line}\n제3조(정의) 시험\n", NAME)
+    assert f"\n시험\n\n## {line}\n\n## 제3조(정의)\n" in result
+
+
+@pytest.mark.parametrize("line", [
+    "제5조제1항제4호를 삭제한다.",
+    "제4조제1항 중 “시험센터”를 삭제한다.",
+    "제2조 삭제에 따른 경과조치는 총장이 정한다.",
+    "제5조의 사업근로자에게는 여비를 지급할 수 있다.",
+])
+def test_body_sentence_that_starts_with_an_article_number_stays_text(line):
+    assert f"\n시험\n{line}\n" in reformat(f"{NAME}\n제1조(목적) 시험\n{line}\n", NAME)
+
+
 LAW_NAME = "한국교원대학교 설치령"
 
 

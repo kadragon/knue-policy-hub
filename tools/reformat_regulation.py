@@ -34,6 +34,12 @@ _SECTION_RE = re.compile(r"^(제\d+절)\s+(.+)$")
 # 조(條): 제N조(제목) 또는 제N조의M(제목) — 조의 M 사이 공백 허용
 _ARTICLE_RE = re.compile(r"^(제\d+조(?:의\s*\d+)?)\(([^)]+)\)(.*)")
 
+# 제목 없이 삭제된 조: "제51조 <삭제> <2008. 3. 1.>", "제9조 삭제<2019. 8. 29.>".
+# 뒤에 괄호 표기만 올 수 있다 — "제5조제1항제4호를 삭제한다." 는 본문이다.
+_DELETED_ARTICLE_RE = re.compile(
+    r"^(제\d+조(?:의\s*\d+)?)\s*((?:삭\s*제|[<〈(]\s*삭\s*제[^<>〈〉()]*[>〉)])(?:\s*[<〈(][^<>〈〉()]*[>〉)])*)$"
+)
+
 # 부칙·별표·별지 — 원문이 "부 칙" 처럼 사이 공백을 두거나
 # "[별표]"·"<별지 제1호>" 처럼 괄호로 감싸는 경우가 있다.
 # 별지는 번호("제1호"/"1")나 "서식" 중 하나는 있어야 한다 — 맨 "별지" 로
@@ -265,6 +271,13 @@ def reformat(raw: str, reg_name: str, source_name: str | None = None) -> str:
             if art_body:
                 out.append("")
                 out.append(art_body)
+            continue
+
+        # 제목 없이 삭제된 조
+        m = _DELETED_ARTICLE_RE.match(ln)
+        if m:
+            _push_blank(out)
+            out.append(f"{art_level} {m.group(1)} {m.group(2)}")
             continue
 
         # 부칙·별표·별지

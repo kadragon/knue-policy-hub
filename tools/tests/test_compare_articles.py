@@ -151,6 +151,29 @@ def test_unformatted_input_is_rejected():
         compare_articles.parse_articles("제1조(목적) 이 규정은...\n", "raw.md")
 
 
+def test_deleted_article_without_a_title_is_its_own_article(tmp_path):
+    before = "### 제50조(휴학)\n\n휴학한다.\n"
+    old = _md(before, "제51조 <삭제>\n", "### 제52조(복학)\n\n복학한다.\n")
+    new = _md(before, "제51조 <삭제> <2008. 3. 1.>\n", "### 제52조(복학)\n\n복학한다.\n")
+    [change] = compare_articles.diff_articles(
+        compare_articles.parse_articles(old, "old"), compare_articles.parse_articles(new, "new")
+    )
+    assert (change.kind, change.number) == ("수정", "제51조")
+    assert (change.old, change.new) == ("<삭제>", "<삭제> <2008. 3. 1.>")
+
+
+def test_deleted_article_pairs_across_plain_line_and_heading(tmp_path):
+    old = _md("### 제8조(휴학)\n\n휴학한다.\n", "제9조 삭제<2019. 8. 29.>\n")
+    new = _md("### 제8조(휴학)\n\n휴학한다.\n", "### 제9조 삭제<2019. 8. 29.>\n")
+    assert _rows(_compare(old, new, tmp_path)) == []
+
+
+def test_deletion_sentence_stays_in_its_article(tmp_path):
+    old = _md("### 제8조(휴학)\n\n휴학한다.\n")
+    new = _md("### 제8조(휴학)\n\n휴학한다.\n제5조제1항제4호를 삭제한다.\n")
+    assert _rows(_compare(old, new, tmp_path)) == ["modified"]
+
+
 def test_malformed_number_is_not_truncated_to_the_article_before_it(tmp_path):
     old = _md("### 제10조(위원회)\n\n같다.\n", "### 제10조2(소위원회)\n\n소위원회 본문.\n")
     new = _md("### 제10조(위원회)\n\n같다.\n", "### 제10조의2(소위원회)\n\n소위원회 본문.\n")

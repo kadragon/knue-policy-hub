@@ -16,7 +16,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from reformat_regulation import _APPENDIX_RE, _CHAPTER_RE, _SECTION_RE
+from reformat_regulation import _APPENDIX_RE, _CHAPTER_RE, _DELETED_ARTICLE_RE, _SECTION_RE
 
 _HEADER_RE = re.compile(r"^#{1,6}\s+(.*?)\s*$")
 # 제N조 / 제N조의M — the source sometimes writes "제4조의 2".
@@ -91,7 +91,13 @@ def parse_articles(text: str, source: str) -> Version:
     for raw in text.splitlines():
         header = _HEADER_RE.match(raw)
         if header is None:
-            if current is not None:
+            # Files converted before deleted articles became headings keep them as plain lines.
+            deleted = None if in_appendix else _DELETED_ARTICLE_RE.match(raw.strip())
+            if deleted:
+                level = current[1] if current is not None else 6
+                flush()
+                current = (_normalize_number(deleted.group(1)), level, [deleted.group(2)])
+            elif current is not None:
                 current[2].append(raw)
             continue
         head = header.group(1)
