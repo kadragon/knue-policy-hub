@@ -12,7 +12,7 @@ import re
 import sys
 from pathlib import Path
 
-from reformat_regulation import unnormalized_chars
+from reformat_regulation import _APPENDIX_RE, unnormalized_chars
 from taxonomy import AUDIENCE_SET, AUDIENCES, DOMAIN_SET, DOMAINS
 
 ROOT = Path(__file__).parent.parent
@@ -31,6 +31,34 @@ _TITLE_LINE_RE = re.compile(
 
 # 헤더로 승격되지 못하고 평문으로 남은 부칙 줄
 _PLAIN_APPENDIX_RE = re.compile(r"^부\s*칙\s*(\(.*\))?\s*$", re.MULTILINE)
+
+
+# 장·절·조 줄. 변환기의 정규식을 다시 쓰면 변환기가 놓친 표기를 게이트도 놓치므로 따로, 더 넓게 잡는다.
+# 표의 첫 칸에 든 조문도 잡는다.
+_STRUCTURE_LINE_RE = re.compile(
+    r"^(?P<cell>\|\s*)?(?P<number>제\s*\d+\s*(?:장(?=[\s|])|절(?=[\s|])"
+    r"|조(?:\s*의\s*\d+|\d+)?(?=\s*(?:\(|[<〈]\s*삭\s*제|삭\s*제\s*(?:[<〈(]|$)))))"
+)
+_HEADING_NUMBER_RE = re.compile(r"^(제\s*(\d+)\s*([장조])(?:의\s*\d+|\d+)?)")
+
+# 공식 원문에 없는 조 번호 (원문을 확인하고 추가한다)
+_SOURCE_ARTICLE_GAPS = {
+    "한국교원대학교 당직 및 비상근무 규정": {"제22조"},
+}
+
+# 저장본에서 제목을 잃었거나 빠진 조 (#126, #128 의 결정을 기다린다). 새로 변환한 파일에는
+# 적용하지 않는다(--candidate). 파일을 고치면 항목을 지운다.
+_UNREPAIRED_ARTICLES = {
+    "한국교원대학교 학칙": {"제51조", "제87조"},
+    "한국교원대학교 교육정책전문대학원 학칙": {"제9조"},
+    "한국교원대학교 학사관리 규정": {"제25조", "제29조", "제41조", "제69조의4", "제71조"},
+    "한국교원대학교 교육연구원 규정": {"제4조2"},
+    "한국교원대학교 발전기획위원회 규정": {"제7조", "제8조", "제9조"},
+    "한국교원대학교 교육박물관 규정": {"제14조"},
+    "한국교원대학교 학생연구자 지원 규정": {"제28조"},
+    "한국교원대학교 부설미호중학교 학칙": {"제21조", "제22조", "제23조"},
+    "한국교원대학교 부설고등학교 학칙": {"제12조", "제22조", "제23조", "제24조", "제25조", "제30조", "제31조"},
+}
 
 
 def _norm(name: str) -> str:
@@ -86,7 +114,7 @@ def main() -> None:
         filename, name = args.candidate
         path = ROOT / filename
         name, official_name = path_to_name.get(path, (name, None))
-        if _check_md_file(path, name, ROOT, official_name):
+        if _check_md_file(path, name, ROOT, official_name, candidate=True):
             sys.exit(1)
         return
 
@@ -257,11 +285,15 @@ def _check_pr_files(
 
 
 def _check_md_file(
-    path: Path, name: str, root: Path, official_name: str | None = None
+    path: Path, name: str, root: Path, official_name: str | None = None, candidate: bool = False
 ) -> bool:
     """Report every problem in one regulation file. Returns True if there was any."""
     where = path.relative_to(root)
-    problems = _md_problems(path.read_text(encoding="utf-8"), name, official_name)
+    text = path.read_text(encoding="utf-8")
+    known = _SOURCE_ARTICLE_GAPS.get(name, set())
+    if not candidate:
+        known = known | _UNREPAIRED_ARTICLES.get(name, set())
+    problems = _md_problems(text, name, official_name) + _structure_problems(text, known)
     for line, message in problems:
         err(f"{where}:{line}: {message}" if line else f"{where}: {message}")
     return bool(problems)
@@ -290,6 +322,49 @@ def _md_problems(
             "— reformat_regulation.py 로 재생성 필요",
         ))
     problems.extend((None, message) for message in unnormalized_chars(text))
+    return problems
+
+
+def _structure_problems(text: str, known: set[str]) -> list[tuple[int | None, str]]:
+    """Report chapters and articles that lost their heading.
+
+    Before the first appendix, every chapter, section and article line must be a heading, and
+    chapter and article numbers must run from 1 without a gap. In 부칙 only articles inside a
+    table are reported: stored files keep many of its articles as plain lines.
+    `known` numbers are not reported.
+    """
+    problems: list[tuple[int | None, str]] = []
+    seen: dict[str, set[int]] = {"장": set(), "조": set()}
+    region = "본문"
+    current = ""  # number of the heading above the line
+    for i, line in enumerate(text.split("\n"), start=1):
+        if line.startswith("#"):
+            head = line.lstrip("#").strip()
+            appendix = _APPENDIX_RE.match(head)
+            if appendix:
+                region = "부칙" if appendix.group(1).startswith("부") else "별표"
+            number = _HEADING_NUMBER_RE.match(head)
+            current = re.sub(r"\s+", "", number.group(1)) if number else ""
+        else:
+            number = None
+            lost = _STRUCTURE_LINE_RE.match(line.strip())
+            if lost and (region == "본문" or (region == "부칙" and lost["cell"])):
+                name = re.sub(r"\s+", "", lost["number"])
+                # 원문이 "제4조(대상) 제4조(대상) …" 처럼 제목을 되풀이하면 본문 첫머리에 남는다
+                if name not in known and name != current:
+                    problems.append((i, f"{name} 줄에 헤더가 없음 ({'표' if lost['cell'] else '평문'})"))
+                number = _HEADING_NUMBER_RE.match(name)
+        if number and region == "본문":
+            seen[number.group(3)].add(int(number.group(2)))
+    for unit, numbers in seen.items():
+        missing = [f"제{n}{unit}" for n in range(1, max(numbers, default=0)) if n not in numbers]
+        missing = [name for name in missing if name not in known]
+        if missing:
+            problems.append((
+                None,
+                f"{', '.join(missing)} 누락 — 원문과 대조할 것"
+                "(원문에도 없으면 check_quality.py 의 _SOURCE_ARTICLE_GAPS 에 추가)",
+            ))
     return problems
 
 

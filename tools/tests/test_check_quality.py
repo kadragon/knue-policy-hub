@@ -70,6 +70,37 @@ def test_each_broken_rule_is_reported_in_order(text, expected):
     assert check_quality._md_problems(text, NAME) == expected
 
 
+@pytest.mark.parametrize(("extra", "message"), [
+    ("제 2 장 시 험\n", "제2장 줄에 헤더가 없음 (평문)"),
+    ("제2조 (정의) 시험\n", "제2조 줄에 헤더가 없음 (평문)"),
+    ("제1조의2 <삭제>\n", "제1조의2 줄에 헤더가 없음 (평문)"),
+    ("제2조 삭제\n", "제2조 줄에 헤더가 없음 (평문)"),
+    ("| 제2조(정의) | 시험 |\n|---|---|\n", "제2조 줄에 헤더가 없음 (표)"),
+    ("## 부칙\n\n| 제1조(시행일) | 시험 |\n|---|---|\n", "제1조 줄에 헤더가 없음 (표)"),
+    ("## 제2조(정의)\n\n## 제4조(위임)\n", "제3조 누락"),
+    ("## 제2장 시험\n", "제1장 누락"),
+])
+def test_lost_article_or_chapter_structure_fails(tmp_path, extra, message):
+    assert _check(tmp_path, extra)
+    assert any(message in e for e in check_quality.ERRORS)
+
+
+@pytest.mark.parametrize("extra", [
+    "제1조제2항을 삭제한다.\n제3조의 목적을 달성한다.\n제2조 삭제에 따른 조치\n",
+    "## 제2조 삭제 <개정 2023. 9. 14.>\n\n## 제3조의2(위임)\n\n## 제3조2(소위원회)\n",
+    "## 제2조(대상)\n\n제2조(대상) 원문이 제목을 되풀이한다.\n",  # fileNo 875, 934
+    "## 부칙\n\n제1조(시행일) 시험\n\n## 별표\n\n| 제9조(신고) | 10만원 |\n|---|---|\n",
+])
+def test_kept_structure_and_body_sentences_pass(tmp_path, extra):
+    assert not _check(tmp_path, extra)
+
+
+def test_known_losses_are_excused_only_for_stored_files(tmp_path, monkeypatch):
+    monkeypatch.setitem(check_quality._UNREPAIRED_ARTICLES, NAME, {"제2조"})
+    assert not _check(tmp_path, "제2조 <삭제>\n\n## 제3조(위임)\n")
+    assert check_quality._check_md_file(tmp_path / "규정.md", NAME, tmp_path, candidate=True)
+
+
 def test_wrong_body_title_names_its_line_unless_it_is_the_official_name():
     text = BODY.replace("---", "한국교원대학교 다른 규정")
     [(line, message)] = check_quality._md_problems(text, NAME)

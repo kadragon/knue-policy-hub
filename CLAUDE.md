@@ -106,6 +106,9 @@ Expected structure after `reformat_regulation.py`:
 Quality gate: `_md_problems()` in `tools/check_quality.py` is the authority (first line
 `# <REG_NAME>`, minimum length, a `## ` header, body title vs `official_name`, 부칙 as headers,
 no characters `reformat_regulation.py` would normalize) — read it rather than restating thresholds here.
+`_structure_problems()` fails a file whose chapter or article lines lost their headings or whose
+numbers have a gap. Known losses in stored files are listed in `_UNREPAIRED_ARTICLES`, which
+`--candidate` ignores; remove an entry when its file is repaired.
 
 ### Tools
 
