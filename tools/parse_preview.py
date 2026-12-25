@@ -183,10 +183,9 @@ def _recover_hwp(page, file_no: int) -> str:
 
 
 def _append_table(rows: list[str], out: list[str]) -> None:
-    # Without a blank line Markdown reads this table's rows as part of the previous one.
-    if out and out[-1].startswith("|"):
-        out.append("")
-    out.extend(rows)
+    # Markdown ends a table only at a blank line, and reads a table right after a list
+    # item as the rest of that item. convert_to_markdown() drops surplus blank lines.
+    out.extend(["", *rows, ""])
 
 
 def _flush_table(buffer: list[list[str]], out: list[str]) -> None:
