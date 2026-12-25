@@ -244,6 +244,7 @@ def test_index_accepts_the_title_of_the_official_document(file_no, source_title)
     ("가상군 강내면 다라로 34", "주소"),
     ("가상시 나라구 다라동 123", "주소"),
     ("가상시 나라구 다라동 123. 홍길동", "주소"),
+    ("가상시 나라면 처리 123", "주소"),
     ("가상시 나라구 다라동 123-4", "주소"),
     ("| 이사 | 가상시 중구 | 다라대로 34 |", "주소"),
     ("주민등록번호 990230-1000000", "주민등록번호"),
@@ -270,6 +271,7 @@ def test_source_with_personal_data_is_written_only_after_confirmation(tmp_path, 
     "시험\n주민등록번호 990230-\n1000000. 홍길동\n",
     "시험\n홍길동 가상시 나라구\n다라대로 34\n",
     "시험\n가상시 나라구 다라동\n12. 홍길동\n",
+    "시험\n가상시 나라면 처리\n12. 홍길동\n",
 ])
 def test_personal_data_split_over_two_lines_is_found(raw):
     [found] = personal_data_lines(raw)
