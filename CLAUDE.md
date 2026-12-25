@@ -118,7 +118,7 @@ numbers have a gap. Known losses in stored files are listed in `_UNREPAIRED_ARTI
 | File | Role |
 |------|------|
 | `tools/check_updates.py` | Scrapes KNUE site, diffs against `regulations.json`, optionally applies changes; `--check-revisions` also diffs revision dates |
-| `tools/file_update_issues.py` | Weekly CI step: `check_updates.py --json` report → one `regulation-update` issue per change, skipping issues already filed; `--close-outdated` closes change/new issues whose fileNo is neither in the index nor on the website, and does nothing while an index update is unmerged; an entry without `local_path` stays `[신규 규정]` when renumbered; owns the titles and body labels the skill reads |
+| `tools/file_update_issues.py` | Weekly CI step: `check_updates.py --json` report → one `regulation-update` issue per change, skipping issues already filed; `--close-outdated` closes change/new issues whose fileNo is neither in the index nor on the website, plus deletion issues whose regulation is still in the index, and does nothing while an index update is unmerged; an entry without `local_path` stays `[신규 규정]` when renumbered; owns the titles and body labels the skill reads |
 | `tools/propose_index_update.py` | Weekly CI step: puts the updated index on the bot branch and opens, updates or closes its single pull request; never approves or merges |
 | `tools/parse_preview.py` | Playwright headless scraper: preview URL → RAW markdown |
 | `tools/extract_body.js` | `parse_preview.py`가 페이지에서 평가하는 DOM→텍스트/표 추출기 (`tools/tests/test_extract_body.py`가 로컬 fixture로 검증) |

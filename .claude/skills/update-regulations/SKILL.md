@@ -70,10 +70,13 @@ gh issue list --label regulation-update --state open --limit 200 \
 DEST="규정/<section>/<name>.md"
 if [ ! -f "$DEST" ]; then
   echo "skipped (이미 처리됨): #<N>"
-  # 다음 이슈로
+elif jq -e --arg p "$DEST" 'any(.regulations[]; .local_path == $p)' tools/regulations.json >/dev/null; then
+  # 인덱스에 남은 규정은 현행이다 — 삭제하지 않고 사용자에게 보고
+  echo "skipped (현행 규정): #<N>"
+else
+  git rm -- "$DEST"
+  git commit -m "[FIX] 규정 삭제: <name> (closes #<N>)"
 fi
-git rm -- "$DEST"
-git commit -m "[FIX] 규정 삭제: <name> (closes #<N>)"
 ```
 
 `regulations.json` 은 워크플로가 이미 갱신했으므로 건드리지 않는다.

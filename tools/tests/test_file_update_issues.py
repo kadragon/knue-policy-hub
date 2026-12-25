@@ -99,7 +99,7 @@ def report_of(**kinds):
 
 
 def index_of(*file_nos):
-    return {"regulations": [{"file_no": n} for n in file_nos]}
+    return {"regulations": [{"name": f"규정 {n}", "file_no": n} for n in file_nos]}
 
 
 def closed(gh):
@@ -121,6 +121,23 @@ def test_newer_file_number_replaces_the_outdated_open_issue(gh):
     assert closed(gh) == []
     file_update_issues.close_outdated(report_of(), index_of(11))
     assert closed(gh) == ["7"]
+
+
+@pytest.mark.parametrize("file_no", [3, 33])
+def test_deletion_issue_of_a_regulation_that_came_back_is_closed(gh, file_no):
+    # The skill would delete the Markdown of a current regulation.
+    report = report_of(removed=REPORT["removed"])
+    [(title, body)] = file_update_issues.issues_for(report, "2026-12-14")
+    gh["issues"].append(open_issue(7, title, body))
+    index = {"regulations": [{"name": "규정 C", "file_no": file_no}]}
+    file_update_issues.close_outdated(report_of(), index)
+    assert closed(gh) == ["7"]
+
+    # A later removal is a new change.
+    [close] = commands(gh, "close")
+    gh["issues"][0] = closed_issue(7, title, body, close[close.index("--comment") + 1])
+    file_update_issues.file_issues(report, "2026-12-28")
+    assert [c[4] for c in commands(gh, "create")] == [title]
 
 
 def test_renumbered_regulation_without_markdown_stays_a_new_regulation_issue(gh):
