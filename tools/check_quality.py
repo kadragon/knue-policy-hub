@@ -40,7 +40,7 @@ _STRUCTURE_LINE_RE = re.compile(
     r"|조(?:\s*의\s*\d+|\d+)?(?=\s*(?:\(|[<〈]\s*삭\s*제|삭\s*제\s*(?:[<〈(]|$)))))"
 )
 # 조문 배치용 표의 첫 행 — 내용 표는 열 제목이나 다른 값으로 시작한다
-_LAYOUT_TABLE_RE = re.compile(r"^\|\s*(?:제\s*\d+\s*[장절조]|[①-⑳]|\d+\.\s)[^|]*\|[^|]*\|$")
+_LAYOUT_TABLE_RE = re.compile(r"^\|\s*(?:제\s*\d+\s*[장절조]|부\s*칙|[①-⑳]|\d+\.\s)[^|]*\|[^|]*\|$")
 _HEADING_NUMBER_RE = re.compile(r"^(제\s*(\d+)\s*([장조])(?:의\s*\d+|\d+)?)")
 
 # 공식 원문에 없는 조 번호 (원문을 확인하고 추가한다)
@@ -358,7 +358,7 @@ def _structure_problems(text: str, known: set[str]) -> list[tuple[int | None, st
             if lost and (region == "본문" or (region == "부칙" and lost["cell"])):
                 name = re.sub(r"\s+", "", lost["number"])
                 # 원문이 "제4조(대상) 제4조(대상) …" 처럼 제목을 되풀이하면 본문 첫머리에 남는다
-                if name not in known and name != current:
+                if name not in known and (lost["cell"] or name != current):
                     problems.append((i, f"{name} 줄에 헤더가 없음 ({'표' if lost['cell'] else '평문'})"))
                 number = _HEADING_NUMBER_RE.match(name)
         if number and region == "본문":

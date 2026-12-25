@@ -147,9 +147,10 @@ def test_articles_laid_out_in_a_table_get_headings():
 """
 
 
-def test_table_of_articles_in_an_attachment_is_content():
+@pytest.mark.parametrize("header", ["[별표 1]", "## 별표 1", "<별지 제1호 서식>"])
+def test_table_of_articles_in_an_attachment_is_content(header):
     table = "| 제5조(신고) | 10만원 |\n|---|---|\n| 제6조(보고) | 20만원 |"
-    assert table in reformat(f"{NAME}\n제1조(목적) 시험\n[별표 1]\n과태료\n\n{table}\n", NAME)
+    assert table in reformat(f"{NAME}\n제1조(목적) 시험\n{header}\n과태료\n\n{table}\n", NAME)
 
 
 def test_sentence_split_into_a_table_is_joined_again():
@@ -268,6 +269,7 @@ def test_source_with_personal_data_is_written_only_after_confirmation(tmp_path, 
     "시험\n주민등록번호 990230-\n1000000\n",
     "시험\n주민등록번호 990230-\n1000000. 홍길동\n",
     "시험\n홍길동 가상시 나라구\n다라대로 34\n",
+    "시험\n가상시 나라구 다라동\n12. 홍길동\n",
 ])
 def test_personal_data_split_over_two_lines_is_found(raw):
     [found] = personal_data_lines(raw)

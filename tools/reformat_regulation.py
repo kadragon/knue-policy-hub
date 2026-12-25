@@ -124,7 +124,7 @@ def _unwrap_article_tables(lines: list[str]) -> list[str]:
         while end < len(lines) and lines[end].strip().startswith("|"):
             end += 1
         if end == i:
-            text = lines[i].strip()
+            text = re.sub(r"^#+\s+", "", lines[i].strip())
             appendix = _APPENDIX_RE.match(text)
             if appendix and not _AMENDMENT_REST_RE.search(appendix.group(2).strip()):
                 in_attachment = not appendix.group(1).startswith("부")
@@ -213,7 +213,8 @@ _PERSONAL_DATA = {
         r"[가-힣]\s*(?:산\s*)?\d+(?:\s*-\s*\d+)?\s*번지"
         r"|(?<![0-9A-Za-z])[0-9A-Za-z]+동\s*\d+\s*호"
         r"|[가-힣]\d*[동리가]\s+(?:산\s*)?\d+\s*-\s*\d+(?!\d)"
-        r"|[가-힣][시군구읍면]\s+[가-힣]+\d*[동리가]\s+(?:산\s*)?\d+"
+        # "연구 활동⏎4. 교육" 의 4 는 호 번호다
+        r"|[가-힣][시군구읍면]\s+(?!(?:활동|관리|처리|평가)\s)[가-힣]+\d*[동리가]\s+(?:산\s*)?\d+"
         r"|(?<![가-힣])(?!강내면\s+(?:태성탑연로|가로수로))[가-힣]+[시군구읍면동리]\s+[0-9가-힣·]*[가-힣]\d*(?:로|길)\s*(?:\d+번길\s*)?\d+"
     ),
 }
@@ -226,12 +227,10 @@ def personal_data_lines(raw: str) -> list[str]:
              if line.strip()]
     found: list[str] = []
     for (i, line), (after, following) in zip(lines, [*lines[1:], (0, "")]):
-        # The item number in "연구 활동⏎4. 교육" is not a lot number.
-        joined = f"{line} " + re.sub(r"^\s*\d{1,2}\.\s", "", following)
         for kind, pattern in _PERSONAL_DATA.items():
             if pattern.search(line):
                 found.append(f"{i}행 {kind}")
-            elif not pattern.search(following) and pattern.search(joined):
+            elif not pattern.search(following) and pattern.search(f"{line} {following}"):
                 found.append(f"{i}~{after}행 {kind}")
     return found
 
