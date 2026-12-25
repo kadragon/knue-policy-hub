@@ -151,12 +151,40 @@ def test_unformatted_input_is_rejected():
         compare_articles.parse_articles("제1조(목적) 이 규정은...\n", "raw.md")
 
 
+def test_deleted_article_without_a_title_is_its_own_article(tmp_path):
+    before = "### 제50조(휴학)\n\n휴학한다.\n"
+    old = _md(before, "제51조 <삭제>\n", "### 제52조(복학)\n\n복학한다.\n")
+    new = _md(before, "제51조 <삭제> <2008. 3. 1.>\n", "### 제52조(복학)\n\n복학한다.\n")
+    [change] = compare_articles.diff_articles(
+        compare_articles.parse_articles(old, "old"), compare_articles.parse_articles(new, "new")
+    )
+    assert (change.kind, change.number) == ("수정", "제51조")
+    assert (change.old, change.new) == ("<삭제>", "<삭제> <2008. 3. 1.>")
+
+
+def test_deleted_article_pairs_across_plain_line_and_heading(tmp_path):
+    old = _md("### 제8조(휴학)\n\n휴학한다.\n", "제9조 삭제<2019. 8. 29.>\n")
+    new = _md("### 제8조(휴학)\n\n휴학한다.\n", "### 제9조 삭제<2019. 8. 29.>\n")
+    assert _rows(_compare(old, new, tmp_path)) == []
+
+
+def test_deletion_sentence_stays_in_its_article(tmp_path):
+    old = _md("### 제8조(휴학)\n\n휴학한다.\n")
+    new = _md("### 제8조(휴학)\n\n휴학한다.\n제5조제1항제4호를 삭제한다.\n")
+    assert _rows(_compare(old, new, tmp_path)) == ["modified"]
+
+
+def test_unformatted_input_with_a_deleted_article_is_rejected():
+    with pytest.raises(ValueError, match="no body articles found"):
+        compare_articles.parse_articles("제1조(목적) 시험\n제2조 삭제\n제3조(정의) 시험\n", "raw.md")
+
+
 def test_malformed_number_is_not_truncated_to_the_article_before_it(tmp_path):
     old = _md("### 제10조(위원회)\n\n같다.\n", "### 제10조2(소위원회)\n\n소위원회 본문.\n")
     new = _md("### 제10조(위원회)\n\n같다.\n", "### 제10조의2(소위원회)\n\n소위원회 본문.\n")
-    # The malformed heading is not an article, so it neither collides with 제10조
-    # nor leaks into it: only the corrected 제10조의2 shows up, as an addition.
-    assert _rows(_compare(old, new, tmp_path)) == ["added"]
+    # 제10조2 neither collides with 제10조 nor leaks into it, and the corrected number
+    # is not presumed to be the same article.
+    assert _rows(_compare(old, new, tmp_path)) == ["deleted", "added"]
 
 
 def test_trailing_attachment_does_not_modify_last_article(tmp_path):

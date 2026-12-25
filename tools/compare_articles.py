@@ -16,12 +16,17 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from reformat_regulation import _APPENDIX_RE, _CHAPTER_RE, _SECTION_RE
+from reformat_regulation import (
+    _APPENDIX_RE,
+    _ARTICLE_NO,
+    _CHAPTER_RE,
+    _DELETED_ARTICLE_RE,
+    _SECTION_RE,
+)
 
 _HEADER_RE = re.compile(r"^#{1,6}\s+(.*?)\s*$")
-# 제N조 / 제N조의M — the source sometimes writes "제4조의 2".
-# A boundary must follow the number: "제10조2(소위원회)" is not 제10조.
-_ARTICLE_HEAD_RE = re.compile(r"^(제\d+조(?:의\s*\d+)?)(?=[\s(<]|$)(.*)$")
+# "제10조2(소위원회)" is an article of its own, neither 제10조 nor 제10조의2.
+_ARTICLE_HEAD_RE = re.compile(rf"^({_ARTICLE_NO})(?=[\s(<〈]|$)(.*)$")
 _EXTRA_APPENDIX_RE = re.compile(r"^[\[<]?(?:붙임|별첨)")
 
 ADDED, DELETED, MODIFIED = "추가", "삭제", "수정"
@@ -72,6 +77,7 @@ def parse_articles(text: str, source: str) -> Version:
     # (number, heading level, lines)
     current: tuple[str, int, list[str]] | None = None
     in_appendix = False
+    has_heading = False
 
     def flush() -> None:
         nonlocal current
@@ -91,7 +97,13 @@ def parse_articles(text: str, source: str) -> Version:
     for raw in text.splitlines():
         header = _HEADER_RE.match(raw)
         if header is None:
-            if current is not None:
+            # Files converted before deleted articles became headings keep them as plain lines.
+            deleted = None if in_appendix else _DELETED_ARTICLE_RE.match(raw.strip())
+            if deleted:
+                level = current[1] if current is not None else 6
+                flush()
+                current = (_normalize_number(deleted.group(1)), level, [deleted.group(2)])
+            elif current is not None:
                 current[2].append(raw)
             continue
         head = header.group(1)
@@ -120,9 +132,10 @@ def parse_articles(text: str, source: str) -> Version:
                 flush()
             continue
         flush()
+        has_heading = True
         current = (_normalize_number(match.group(1)), level, [match.group(2)])
     flush()
-    if not articles and not ambiguous:
+    if not has_heading:
         raise ValueError(f"{source}: no body articles found (expects reformatted markdown headings)")
     return Version(source, title, articles, ambiguous)
 
@@ -155,7 +168,7 @@ def diff_articles(old: Version, new: Version, ignore_whitespace: bool = False) -
 
 
 def _sort_key(number: str) -> tuple[int, int]:
-    m = re.match(r"제(\d+)조(?:의(\d+))?", number)
+    m = re.match(r"제(\d+)조(?:의?(\d+))?", number)
     return (int(m.group(1)), int(m.group(2) or 0)) if m else (0, 0)
 
 

@@ -25,14 +25,23 @@ _HISTORY_RE = re.compile(
     r"|^\[시행\s+\d{4}\."
 )
 
-# 장(章): "제N장 제목" 독립 줄
-_CHAPTER_RE = re.compile(r"^(제\d+장)\s+(.+)$")
+# 장(章): "제N장 제목" 독립 줄 — 원문이 "제 1 장 총 칙" 처럼 번호를 띄우기도 한다
+_CHAPTER_RE = re.compile(r"^(제\s*\d+\s*장)\s+(.+)$")
 
 # 절(節): "제N절 제목" 독립 줄
 _SECTION_RE = re.compile(r"^(제\d+절)\s+(.+)$")
 
-# 조(條): 제N조(제목) 또는 제N조의M(제목) — 조의 M 사이 공백 허용
-_ARTICLE_RE = re.compile(r"^(제\d+조(?:의\s*\d+)?)\(([^)]+)\)(.*)")
+# 조 번호: 제N조, 제N조의M(조의 M 사이 공백 허용), 원문이 "의" 를 빠뜨린 제N조M
+_ARTICLE_NO = r"제\d+조(?:의\s*\d+|\d+)?"
+
+# 조(條): 번호 뒤의 (제목) — "제7조 (수학의 허가)" 처럼 사이를 띄우기도 한다
+_ARTICLE_RE = re.compile(rf"^({_ARTICLE_NO})\s*\(([^)]+)\)(.*)")
+
+# 제목 없이 삭제된 조: "제51조 <삭제> <2008. 3. 1.>", "제9조 삭제<2019. 8. 29.>".
+# 뒤에 괄호 표기만 올 수 있다 — "제5조제1항제4호를 삭제한다." 는 본문이다.
+_DELETED_ARTICLE_RE = re.compile(
+    rf"^({_ARTICLE_NO})\s*((?:삭\s*제|[<〈(]\s*삭\s*제[^<>〈〉()]*[>〉)])(?:\s*[<〈(][^<>〈〉()]*[>〉)])*)$"
+)
 
 # 부칙·별표·별지 — 원문이 "부 칙" 처럼 사이 공백을 두거나
 # "[별표]"·"<별지 제1호>" 처럼 괄호로 감싸는 경우가 있다.
@@ -50,6 +59,9 @@ _APPENDIX_RE = re.compile(
 # 아니다. 괄호 표기를 받아들이면서 이 문장까지 헤더로 승격되면 부칙이 잘린다.
 _AMENDMENT_REST_RE = re.compile(r'^중[\s“"]|한다\.?$')
 
+
+# 조문 배치용 표에서 조·장이 아닌 행: 항(①)이나 호(1.)
+_LAYOUT_ROW_RE = re.compile(r"^(?:[①-⑳]|\d+\.\s)")
 
 _TABLE_SEP_RE = re.compile(r"^\|[-| ]+\|$")
 
@@ -92,6 +104,47 @@ def _drop_page_headers(lines: list[str], title: str) -> list[str]:
         running = re.fullmatch(r"\|([^|]*)\|", _single_table_row(lines, after))
         if running and _norm_title(running.group(1).strip()) == _norm_title(title):
             i = after + 2
+    return out
+
+
+def _unwrap_article_tables(lines: list[str]) -> list[str]:
+    """Turn a two-column table that only lays out the regulation's own text back into lines.
+
+    Some sources put the article number and title in the left cell and the text in the right
+    one, and the RAW spacing heuristic can split a padded sentence into such a table. Every
+    row must start with a chapter, article, appendix, paragraph or item marker, and at least
+    one with a chapter or article. Any other table is content and stays as it is, and so is
+    every table in a 별표 or 별지.
+    """
+    out: list[str] = []
+    in_attachment = False
+    i = 0
+    while i < len(lines):
+        end = i
+        while end < len(lines) and lines[end].strip().startswith("|"):
+            end += 1
+        if end == i:
+            text = re.sub(r"^#+\s+", "", lines[i].strip())
+            appendix = _APPENDIX_RE.match(text)
+            if appendix and not _AMENDMENT_REST_RE.search(appendix.group(2).strip()):
+                in_attachment = not appendix.group(1).startswith("부")
+            elif _CHAPTER_RE.match(text) or _ARTICLE_RE.match(text):
+                in_attachment = False
+            out.append(lines[i])
+            i += 1
+            continue
+        table, i = lines[i:end], end
+        rows = [[cell.strip() for cell in ln.strip()[1:-1].split("|")] for ln in table[:1] + table[2:]]
+        texts = [" ".join(cell for cell in row if cell) for row in rows]
+        if (
+            not in_attachment
+            and all(len(row) == 2 for row in rows)
+            and any(_CHAPTER_RE.match(t) or _ARTICLE_RE.match(t) for t in texts)
+            and all(_LAYOUT_ROW_RE.match(t) or _CHAPTER_RE.match(t) or _ARTICLE_RE.match(t)
+                    or _APPENDIX_RE.match(t) for t in texts)
+        ):
+            table = texts
+        out.extend(table)
     return out
 
 
@@ -150,6 +203,38 @@ def unnormalized_chars(text: str) -> list[str]:
     return problems
 
 
+# 저장소는 공개이므로 개인정보가 든 원문은 사람이 확인하기 전에 쓰지 않는다.
+# 대학과 부설학교가 있는 강내면 태성탑연로·가로수로는 기관 주소로 본다.
+_PERSONAL_DATA = {
+    "주민등록번호": re.compile(
+        r"(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\s*[-‐‑‒–—―−－]?\s*[1-8]\d{6}(?!\d)"
+    ),
+    "주소": re.compile(
+        r"[가-힣]\s*(?:산\s*)?\d+(?:\s*-\s*\d+)?\s*번지"
+        r"|(?<![0-9A-Za-z])[0-9A-Za-z]+동\s*\d+\s*호"
+        r"|[가-힣]\d*[동리가]\s+(?:산\s*)?\d+\s*-\s*\d+(?!\d)"
+        # "연구 활동⏎4. 교육" 의 4 는 호 번호다. 관리·처리 등은 실제 지명일 수 있어 예외로 두지 않는다
+        r"|[가-힣][시군구읍면]\s+(?!활동\n\d{1,2}\.\s)[가-힣]+\d*[동리가]\s+(?:산\s*)?\d+"
+        r"|(?<![가-힣])(?!강내면\s+(?:태성탑연로|가로수로))[가-힣]+[시군구읍면동리]\s+[0-9가-힣·]*[가-힣]\d*(?:로|길)\s*(?:\d+번길\s*)?\d+"
+    ),
+}
+
+
+def personal_data_lines(raw: str) -> list[str]:
+    """Name the line and kind of each possible personal detail, never the value itself."""
+    # A value can span table cells, the lines stacked in one cell, or two text lines.
+    lines = [(i, re.sub(r"\s*[|/]\s*", " ", line)) for i, line in enumerate(raw.splitlines(), start=1)
+             if line.strip()]
+    found: list[str] = []
+    for (i, line), (after, following) in zip(lines, [*lines[1:], (0, "")]):
+        for kind, pattern in _PERSONAL_DATA.items():
+            if pattern.search(line):
+                found.append(f"{i}행 {kind}")
+            elif not pattern.search(following) and pattern.search(f"{line}\n{following}"):
+                found.append(f"{i}~{after}행 {kind}")
+    return found
+
+
 def _norm_title(text: str) -> str:
     return re.sub(r"\s+", "", text.removeprefix("# ").removesuffix(" 전문"))
 
@@ -162,6 +247,8 @@ def reformat(raw: str, reg_name: str, source_name: str | None = None) -> str:
     source_title = next((ln.strip() for ln in lines if ln.strip() and not _is_noise(ln.strip())), "")
     if _norm_title(source_title) != _norm_title(expected_title):
         raise ValueError(f"Source title mismatch: expected {expected_title!r}, got {source_title!r}")
+
+    lines = _unwrap_article_tables(lines)
 
     # 장(章) 존재 여부에 따라 조문 헤더 레벨 결정
     has_chapters = any(_CHAPTER_RE.match(ln.strip()) for ln in lines)
@@ -242,7 +329,8 @@ def reformat(raw: str, reg_name: str, source_name: str | None = None) -> str:
         m = _CHAPTER_RE.match(ln)
         if m:
             _push_blank(out)
-            out.append(f"## {m.group(1)} {m.group(2)}")
+            number = re.sub(r"\s+", "", m.group(1))
+            out.append(f"## {number} {m.group(2)}")
             out.append("")
             continue
 
@@ -265,6 +353,13 @@ def reformat(raw: str, reg_name: str, source_name: str | None = None) -> str:
             if art_body:
                 out.append("")
                 out.append(art_body)
+            continue
+
+        # 제목 없이 삭제된 조
+        m = _DELETED_ARTICLE_RE.match(ln)
+        if m:
+            _push_blank(out)
+            out.append(f"{art_level} {m.group(1)} {m.group(2)}")
             continue
 
         # 부칙·별표·별지
@@ -322,9 +417,20 @@ def main() -> None:
     parser.add_argument("--reg-name", required=True, help="규정명 (예: 한국교원대학교 학칙)")
     parser.add_argument("--source-name", help="인덱스의 official_name (목록명과 원문 제목이 다른 경우)")
     parser.add_argument("--out", help="출력 파일 경로 (생략 시 stdout)")
+    parser.add_argument(
+        "--personal-data-confirmed",
+        action="store_true",
+        help="사람이 원문의 개인정보 의심 줄을 확인하고 공개해도 된다고 판단한 경우에만 사용",
+    )
     args = parser.parse_args()
 
     raw_text = Path(args.raw).read_text(encoding="utf-8")
+    found = personal_data_lines(raw_text)
+    if found and not args.personal_data_confirmed:
+        parser.error(
+            f"원문에 개인정보로 보이는 내용이 있어 변환하지 않았습니다: {', '.join(found)}. "
+            "사람이 원문을 확인한 뒤 해당 내용을 빼거나 --personal-data-confirmed 로 다시 실행하세요"
+        )
     try:
         result = reformat(raw_text, args.reg_name, args.source_name)
     except ValueError as exc:

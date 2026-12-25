@@ -169,6 +169,7 @@ If the candidate check fails, mark that issue as failed and undo only its genera
 ## 실패 케이스
 
 - **파싱 실패(본문 0줄)**: `parse_preview.py` 가 exit 1 — 해당 이슈만 스킵.
+- **개인정보 의심(`원문에 개인정보로 보이는 내용이 있어`)**: 이 저장소는 공개다. 사용자에게 fileNo 와 표시된 행 번호를 알리고 확인을 받는다. 해당 행의 내용은 이슈·PR·커밋에 옮기지 않는다. 사용자가 공개해도 된다고 답한 경우에만 `--personal-data-confirmed` 를 붙이고, 아니면 사용자가 정한 대로 RAW 파일에서 그 내용을 뺀 뒤 다시 변환한다. 답을 받을 수 없으면 그 이슈는 스킵한다.
 - **PDF 원본(`Official source is a PDF`)**: 자동 변환하지 않는다. 아래 "PDF 원본" 절차를 따른다.
 - **재정렬 품질 미달**: 위 점검 기준 중 하나 이상 실패 — 파일 원복 + 스킵.
 - **변경 이슈에서 `file_no == <new_fno>` 엔트리 부재**: 로컬 브랜치가 `origin/main`보다 뒤처진 경우가 대부분. `git fetch origin main && git rebase origin/main` 실행 후 재시도. 그래도 없으면 주간 워크플로(`--update` 단계)가 아직 안 돌았거나 실패한 것 — 사용자에게 안내.

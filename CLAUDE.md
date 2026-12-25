@@ -40,6 +40,9 @@ uv run --project tools python tools/reformat_regulation.py \
   --raw /tmp/raw_<N>.md --reg-name "<규정명>" --out "<DEST>"
 ```
 
+The converter refuses a source that seems to hold a personal address or resident number. Pass
+`--personal-data-confirmed` only after a person has checked the lines it names.
+
 To process pending GitHub issues from the weekly workflow, use the `/update-regulations` skill.
 
 ## Architecture
@@ -106,6 +109,9 @@ Expected structure after `reformat_regulation.py`:
 Quality gate: `_md_problems()` in `tools/check_quality.py` is the authority (first line
 `# <REG_NAME>`, minimum length, a `## ` header, body title vs `official_name`, 부칙 as headers,
 no characters `reformat_regulation.py` would normalize) — read it rather than restating thresholds here.
+`_structure_problems()` fails a file whose chapter or article lines lost their headings or whose
+numbers have a gap. Known losses in stored files are listed in `_UNREPAIRED_ARTICLES`, which
+`--candidate` ignores; remove an entry when its file is repaired.
 
 ### Tools
 

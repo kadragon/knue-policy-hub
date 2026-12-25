@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from reformat_regulation import reformat  # noqa: E402
+from reformat_regulation import main, personal_data_lines, reformat  # noqa: E402
 
 NAME = "한국교원대학교 자체행정감사 규정"
 
@@ -62,6 +62,119 @@ def test_blank_lines_around_a_table_are_kept():
     body = "1. 학력\n\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n\n② 다음 항"
     result = reformat(f"{NAME}\n제1조(목적) 시험\n{body}\n", NAME)
     assert body in result
+
+
+@pytest.mark.parametrize("line", [
+    "제2조 <삭제>",
+    "제2조 <삭제> <2008. 3. 1.>",
+    "제2조 삭제 <개정 2013. 6. 4., 삭제 2019. 8. 7.>",
+    "제2조의4 삭제 <신설 2012. 12. 11.><삭제 2021. 4. 21.>",
+    "제2조 삭제〈2022. 6. 30〉",
+])
+def test_deleted_article_without_a_title_gets_its_own_heading(line):
+    result = reformat(f"{NAME}\n제1조(목적) 시험\n{line}\n제3조(정의) 시험\n", NAME)
+    assert f"\n시험\n\n## {line}\n\n## 제3조(정의)\n" in result
+
+
+@pytest.mark.parametrize("line", [
+    "제5조제1항제4호를 삭제한다.",
+    "제4조제1항 중 “시험센터”를 삭제한다.",
+    "제2조 삭제에 따른 경과조치는 총장이 정한다.",
+    "제5조의 사업근로자에게는 여비를 지급할 수 있다.",
+])
+def test_body_sentence_that_starts_with_an_article_number_stays_text(line):
+    assert f"\n시험\n{line}\n" in reformat(f"{NAME}\n제1조(목적) 시험\n{line}\n", NAME)
+
+
+def test_chapter_with_spaces_inside_its_number_is_a_chapter_heading():
+    # Layout of the live previews of fileNo 872, 882, 930 and 944. Letter spacing in the title stays
+    # (docs/editorial-conventions.md).
+    result = reformat(f"{NAME}\n제 1 장 총 칙\n제1조(목적) 시험\n제 2 장 재산과 회계\n제2조(재산) 시험\n", NAME)
+    assert [ln for ln in result.splitlines() if ln.startswith("#")][1:] == [
+        "## 제1장 총 칙", "### 제1조(목적)", "## 제2장 재산과 회계", "### 제2조(재산)",
+    ]
+
+
+@pytest.mark.parametrize(("line", "heading"), [
+    ("제7조 (수학의 허가) 시험", "## 제7조(수학의 허가)"),  # fileNo 872, 901, 930, 937
+    ("제4조2(연구소) 시험", "## 제4조2(연구소)"),  # fileNo 1599, 895
+])
+def test_other_article_layouts_of_the_sources_get_a_heading(line, heading):
+    result = reformat(f"{NAME}\n제1조(목적) 시험\n{line}\n", NAME)
+    assert result.endswith(f"\n시험\n\n{heading}\n\n시험\n")
+
+
+def test_articles_laid_out_in_a_table_get_headings():
+    # Layouts of the live previews of fileNo 875 and 930.
+    raw = """제1조(목적) 시험
+
+| 제 2 장 | 입학 |
+|---|---|
+| 제2조(선발기준) | 서류전형으로 한다. |
+| 제3조 (사용) | 다음 각호에 사용한다. |
+| 1. | 인력 |
+
+2. 연구
+부칙
+
+| 제1조(시행일) | 공포한 날부터 시행한다. |
+|---|---|
+"""
+    assert reformat(f"{NAME}\n{raw}", NAME) == f"""# {NAME}
+
+### 제1조(목적)
+
+시험
+
+## 제2장 입학
+
+### 제2조(선발기준)
+
+서류전형으로 한다.
+
+### 제3조(사용)
+
+다음 각호에 사용한다.
+1. 인력
+
+2. 연구
+
+### 부칙
+
+### 제1조(시행일)
+
+공포한 날부터 시행한다.
+"""
+
+
+@pytest.mark.parametrize("header", ["[별표 1]", "## 별표 1", "<별지 제1호 서식>"])
+def test_table_of_articles_in_an_attachment_is_content(header):
+    table = "| 제5조(신고) | 10만원 |\n|---|---|\n| 제6조(보고) | 20만원 |"
+    assert table in reformat(f"{NAME}\n제1조(목적) 시험\n{header}\n과태료\n\n{table}\n", NAME)
+
+
+def test_sentence_split_into_a_table_is_joined_again():
+    # The spacing heuristic makes these from padded prose (fileNo 1605, 1597).
+    raw = """| 제2조(변상) ① 소장품을 파손하였을 | 때에는 변상한다. |
+|---|---|
+| ② 직원이 파손하였을 | 때에도 같다. |
+| 부 | 칙(제정 2021. 6. 23.) |
+"""
+    result = reformat(f"{NAME}\n제1조(목적) 시험\n\n{raw}\n이 규정은 공포한 날부터 시행한다.\n", NAME)
+    assert result.endswith(
+        "\n## 제2조(변상)\n\n① 소장품을 파손하였을 때에는 변상한다.\n② 직원이 파손하였을 때에도 같다.\n\n"
+        "## 부칙(제정 2021. 6. 23.)\n\n이 규정은 공포한 날부터 시행한다.\n"
+    )
+
+
+@pytest.mark.parametrize("table", [
+    "| 조문 | 과태료 |\n|---|---|\n| 제5조(신고) | 10만원 |",
+    "| 제5조(신고) | 10만원 |\n|---|---|\n| 합계 | 10만원 |",
+    "| 제5조(신고) | 1회 | 10만원 |\n|---|---|---|",
+    "| 1. | 학사 |\n|---|---|\n| 2. | 석사 |",
+])
+def test_ordinary_tables_that_mention_articles_are_kept(table):
+    assert table in reformat(f"{NAME}\n제1조(목적) 시험\n\n{table}\n", NAME)
 
 
 LAW_NAME = "한국교원대학교 설치령"
@@ -119,3 +232,57 @@ def test_index_accepts_the_title_of_the_official_document(file_no, source_title)
     [entry] = [r for r in json.loads(index.read_text(encoding="utf-8"))["regulations"] if r["file_no"] == file_no]
     result = reformat(f"{source_title}\n제1조(목적) 시험\n", entry["name"], entry.get("official_name"))
     assert result.startswith(f"# {entry['name']}\n")
+
+
+# Every value below is invented.
+@pytest.mark.parametrize(("line", "kind"), [
+    ("| 이사 | 홍길동 | 가상시 나라구 다라동 12번지의3 |", "주소"),
+    ("| 이사 | 홍길동 | 가상시 나라구 마바아파트 101동 202호 |", "주소"),
+    ("가상시 나라구 다라로12번길 34", "주소"),
+    ("가상특별시 중구 다라대로 34", "주소"),
+    ("가상시 나라구 9순환로 1234", "주소"),
+    ("가상군 강내면 다라로 34", "주소"),
+    ("가상시 나라구 다라동 123", "주소"),
+    ("가상시 나라구 다라동 123. 홍길동", "주소"),
+    ("가상시 나라면 처리 123", "주소"),
+    ("가상시 나라구 다라동 123-4", "주소"),
+    ("| 이사 | 가상시 중구 | 다라대로 34 |", "주소"),
+    ("주민등록번호 990230-1000000", "주민등록번호"),
+    ("주민등록번호 9902301000000", "주민등록번호"),
+])
+def test_source_with_personal_data_is_written_only_after_confirmation(tmp_path, monkeypatch, capsys, line, kind):
+    raw, out = tmp_path / "raw.md", tmp_path / "out.md"
+    raw.write_text(f"{NAME}\n제1조(목적) 시험\n{line}\n", encoding="utf-8")
+    command = ["reformat_regulation.py", "--raw", str(raw), "--reg-name", NAME, "--out", str(out)]
+    monkeypatch.setattr(sys, "argv", command)
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2 and not out.exists()
+    message = capsys.readouterr().err
+    assert f"3행 {kind}" in message and line not in message
+
+    monkeypatch.setattr(sys, "argv", [*command, "--personal-data-confirmed"])
+    main()
+    assert line in out.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("raw", [
+    "시험\n주민등록번호 990230-\n1000000\n",
+    "시험\n주민등록번호 990230-\n1000000. 홍길동\n",
+    "시험\n홍길동 가상시 나라구\n다라대로 34\n",
+    "시험\n가상시 나라구 다라동\n12. 홍길동\n",
+    "시험\n가상시 나라면 처리\n12. 홍길동\n",
+])
+def test_personal_data_split_over_two_lines_is_found(raw):
+    [found] = personal_data_lines(raw)
+    assert found.startswith("2~3행 ")
+
+
+@pytest.mark.parametrize("line", [
+    "사무소는 충청북도 청주시 흥덕구 강내면 태성탑연로 250 한국교원대학교에 둔다.",
+    "| 주민등록번호 |  |",
+    "제19조제2항 및 [별지 제1호 서식]에 따른다.",
+    "3. 교재연구를 포함하는 연구 활동\n4. 교육과정에 관한 사항",
+])
+def test_institution_address_and_blank_form_are_not_personal_data(line):
+    assert personal_data_lines(line) == []
