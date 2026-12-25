@@ -81,6 +81,12 @@ def test_law_site_page_headers_are_dropped():
     )
 
 
+def test_running_title_with_a_full_text_label_is_dropped():
+    header = law_page_header(1).replace(f"| {LAW_NAME} |", f"| {LAW_NAME} 전문 |")
+    result = reformat(f"{header}\n{LAW_NAME}\n제1조(목적) 시험\n", LAW_NAME)
+    assert result == f"# {LAW_NAME}\n\n## 제1조(목적)\n\n시험\n"
+
+
 def test_page_header_does_not_stand_in_for_the_source_title():
     with pytest.raises(ValueError, match="Source title mismatch"):
         reformat(f"{law_page_header(1)}\n한국교원대학교 다른 규정\n제1조(목적) 시험\n", LAW_NAME)
