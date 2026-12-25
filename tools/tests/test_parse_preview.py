@@ -71,7 +71,7 @@ def test_incomplete_preview_uses_official_hwp(parser_page, hwp_download, monkeyp
         '<iframe id="innerWrap" srcdoc="<div id=content_body>Partial</div>"></iframe>'
     ))
     markdown = parse_preview.parse_preview(1598)
-    assert markdown == "Official title\n| Header |\n|---|\n| Final cell |\nLast article\n"
+    assert markdown == "Official title\n\n| Header |\n|---|\n| Final cell |\n\nLast article\n"
     assert hwp_download["urls"] == [parse_preview.DOWNLOAD_URL.format(file_no=1598)]
 
 
@@ -206,7 +206,7 @@ def test_hwp_blank_table_cells_keep_single_spaces(page, hwp_download):
     hwp_download["html"] = ("<body><p>앞</p><table><tr><td colspan=2>구 분</td></tr>"
                             "<tr><td>가</td><td>나</td></tr></table><p>뒤</p></body>")
     hwp_download["paragraphs"] = ["앞", "구 분", "가", "나", "뒤"]
-    assert parse_preview._recover_hwp(page, 1598) == "앞\n| 구 분 | |\n|---|---|\n| 가 | 나 |\n뒤\n"
+    assert parse_preview._recover_hwp(page, 1598) == "앞\n\n| 구 분 | |\n|---|---|\n| 가 | 나 |\n\n뒤\n"
 
 
 def test_repeated_numeric_paragraphs_preserve_boundaries():
@@ -239,4 +239,33 @@ def test_hwp_explicit_line_breaks_preserve_source_units(page, hwp_download):
 def test_adjacent_tables_are_separated_by_a_blank_line(blocks):
     assert parse_preview.convert_to_markdown(blocks) == (
         "| 가 | 나 |\n|---|---|\n| 1 | 2 |\n\n| 다 | 라 |\n|---|---|\n| 3 | 4 |\n"
+    )
+
+
+TABLE = ["| 가 | 나 |", "|---|---|", "| 1 | 2 |"]
+
+
+@pytest.mark.parametrize(("text", "line"), [
+    ("② 다음 항", "② 다음 항"),
+    ("ㆍ항목", "- 항목"),
+    ("【별표】", "# 별표"),
+    ("１ 총칙", "## 총칙"),
+    ("====", "---"),
+    # One space-aligned line is not a table and goes out as plain text.
+    ("성명  날짜", "성명 날짜"),
+])
+def test_text_after_a_table_is_separated_by_a_blank_line(text, line):
+    assert parse_preview.convert_to_markdown([TABLE, text]) == "\n".join([*TABLE, "", line]) + "\n"
+
+
+def test_space_aligned_table_is_separated_from_following_text():
+    assert parse_preview.convert_to_markdown(["가  나", "1  2", "② 다음 항"]) == (
+        "\n".join(TABLE) + "\n\n② 다음 항\n"
+    )
+
+
+def test_table_after_a_list_item_is_separated_by_a_blank_line():
+    # Without it Markdown reads the rows as the rest of the list item, not as a table.
+    assert parse_preview.convert_to_markdown([TABLE, "2. 학력", TABLE]) == (
+        "\n".join(TABLE) + "\n\n2. 학력\n\n" + "\n".join(TABLE) + "\n"
     )

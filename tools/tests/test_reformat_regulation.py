@@ -55,3 +55,9 @@ def test_blank_line_between_adjacent_tables_is_kept():
     tables = "| 가 | 나 |\n|---|---|\n| 1 | 2 |\n\n| 다 | 라 |\n|---|---|\n| 3 | 4 |"
     result = reformat(f"{NAME}\n제1조(목적) 시험\n[별표 1]\n{tables}\n", NAME)
     assert tables in result
+
+
+def test_blank_lines_around_a_table_are_kept():
+    body = "1. 학력\n\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n\n② 다음 항"
+    result = reformat(f"{NAME}\n제1조(목적) 시험\n{body}\n", NAME)
+    assert body in result
