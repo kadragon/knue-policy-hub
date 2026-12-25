@@ -49,3 +49,9 @@ def test_numbered_appendix_suffix_is_not_split_into_a_wrong_heading():
 def test_history_labeled_as_change_is_preserved():
     result = reformat(f"# {NAME}\n변경 1987. 12. 21.\n제1조(목적) 시험\n", NAME)
     assert "변경 1987. 12. 21.\n\n---" in result
+
+
+def test_blank_line_between_adjacent_tables_is_kept():
+    tables = "| 가 | 나 |\n|---|---|\n| 1 | 2 |\n\n| 다 | 라 |\n|---|---|\n| 3 | 4 |"
+    result = reformat(f"{NAME}\n제1조(목적) 시험\n[별표 1]\n{tables}\n", NAME)
+    assert tables in result
