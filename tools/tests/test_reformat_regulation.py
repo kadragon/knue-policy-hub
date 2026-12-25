@@ -104,6 +104,73 @@ def test_other_article_layouts_of_the_sources_get_a_heading(line, heading):
     assert result.endswith(f"\n시험\n\n{heading}\n\n시험\n")
 
 
+def test_articles_laid_out_in_a_table_get_headings():
+    # Layouts of the live previews of fileNo 875 and 930.
+    raw = """제1조(목적) 시험
+
+| 제 2 장 | 입학 |
+|---|---|
+| 제2조(선발기준) | 서류전형으로 한다. |
+| 제3조 (사용) | 다음 각호에 사용한다. |
+| 1. | 인력 |
+
+2. 연구
+부칙
+
+| 제1조(시행일) | 공포한 날부터 시행한다. |
+|---|---|
+"""
+    assert reformat(f"{NAME}\n{raw}", NAME) == f"""# {NAME}
+
+### 제1조(목적)
+
+시험
+
+## 제2장 입학
+
+### 제2조(선발기준)
+
+서류전형으로 한다.
+
+### 제3조(사용)
+
+다음 각호에 사용한다.
+1. 인력
+
+2. 연구
+
+### 부칙
+
+### 제1조(시행일)
+
+공포한 날부터 시행한다.
+"""
+
+
+def test_sentence_split_into_a_table_is_joined_again():
+    # The spacing heuristic makes these from padded prose (fileNo 1605, 1597).
+    raw = """| 제2조(변상) ① 소장품을 파손하였을 | 때에는 변상한다. |
+|---|---|
+| ② 직원이 파손하였을 | 때에도 같다. |
+| 부 | 칙(제정 2021. 6. 23.) |
+"""
+    result = reformat(f"{NAME}\n제1조(목적) 시험\n\n{raw}\n이 규정은 공포한 날부터 시행한다.\n", NAME)
+    assert result.endswith(
+        "\n## 제2조(변상)\n\n① 소장품을 파손하였을 때에는 변상한다.\n② 직원이 파손하였을 때에도 같다.\n\n"
+        "## 부칙(제정 2021. 6. 23.)\n\n이 규정은 공포한 날부터 시행한다.\n"
+    )
+
+
+@pytest.mark.parametrize("table", [
+    "| 조문 | 과태료 |\n|---|---|\n| 제5조(신고) | 10만원 |",
+    "| 제5조(신고) | 10만원 |\n|---|---|\n| 합계 | 10만원 |",
+    "| 제5조(신고) | 1회 | 10만원 |\n|---|---|---|",
+    "| 1. | 학사 |\n|---|---|\n| 2. | 석사 |",
+])
+def test_ordinary_tables_that_mention_articles_are_kept(table):
+    assert table in reformat(f"{NAME}\n제1조(목적) 시험\n\n{table}\n", NAME)
+
+
 LAW_NAME = "한국교원대학교 설치령"
 
 

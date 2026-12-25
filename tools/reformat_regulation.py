@@ -60,6 +60,9 @@ _APPENDIX_RE = re.compile(
 _AMENDMENT_REST_RE = re.compile(r'^중[\s“"]|한다\.?$')
 
 
+# 조문 배치용 표에서 조·장이 아닌 행: 항(①)이나 호(1.)
+_LAYOUT_ROW_RE = re.compile(r"^(?:[①-⑳]|\d+\.\s)")
+
 _TABLE_SEP_RE = re.compile(r"^\|[-| ]+\|$")
 
 
@@ -101,6 +104,38 @@ def _drop_page_headers(lines: list[str], title: str) -> list[str]:
         running = re.fullmatch(r"\|([^|]*)\|", _single_table_row(lines, after))
         if running and _norm_title(running.group(1).strip()) == _norm_title(title):
             i = after + 2
+    return out
+
+
+def _unwrap_article_tables(lines: list[str]) -> list[str]:
+    """Turn a two-column table that only lays out the regulation's own text back into lines.
+
+    Some sources put the article number and title in the left cell and the text in the right
+    one, and the RAW spacing heuristic can split a padded sentence into such a table. Every
+    row must start with a chapter, article, appendix, paragraph or item marker, and at least
+    one with a chapter or article. Any other table is content and stays as it is.
+    """
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        end = i
+        while end < len(lines) and lines[end].strip().startswith("|"):
+            end += 1
+        if end == i:
+            out.append(lines[i])
+            i += 1
+            continue
+        table, i = lines[i:end], end
+        rows = [[cell.strip() for cell in ln.strip()[1:-1].split("|")] for ln in table[:1] + table[2:]]
+        texts = [" ".join(cell for cell in row if cell) for row in rows]
+        if (
+            all(len(row) == 2 for row in rows)
+            and any(_CHAPTER_RE.match(t) or _ARTICLE_RE.match(t) for t in texts)
+            and all(_LAYOUT_ROW_RE.match(t) or _CHAPTER_RE.match(t) or _ARTICLE_RE.match(t)
+                    or _APPENDIX_RE.match(t) for t in texts)
+        ):
+            table = texts
+        out.extend(table)
     return out
 
 
@@ -171,6 +206,8 @@ def reformat(raw: str, reg_name: str, source_name: str | None = None) -> str:
     source_title = next((ln.strip() for ln in lines if ln.strip() and not _is_noise(ln.strip())), "")
     if _norm_title(source_title) != _norm_title(expected_title):
         raise ValueError(f"Source title mismatch: expected {expected_title!r}, got {source_title!r}")
+
+    lines = _unwrap_article_tables(lines)
 
     # 장(章) 존재 여부에 따라 조문 헤더 레벨 결정
     has_chapters = any(_CHAPTER_RE.match(ln.strip()) for ln in lines)
