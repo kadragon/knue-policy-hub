@@ -3,6 +3,10 @@ name: Check Regulation Updates
 on:
   schedule:
     - cron: '0 0 * * 1' # Every Monday 00:00 UTC (09:00 KST)
+  # Merging the index pull request makes its outdated issues closable.
+  push:
+    branches: [main]
+    paths: [tools/regulations.json]
   workflow_dispatch:
 
 # An older run finishing late would replace a newer issue with its own fileNo.
@@ -13,6 +17,7 @@ concurrency:
 permissions:
   issues: write
   contents: write
+  pull-requests: write
 
 jobs:
   check-updates:
@@ -34,21 +39,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: uv run --project tools python tools/file_update_issues.py /tmp/check_result.json
 
-      - name: Commit and push changes
+      # main accepts only checked commits, so the index goes through a pull request that a person
+      # merges. A manual run on another branch must not touch that pull request.
+      # Compared in the shell because `==` in an `if:` expression ignores case.
+      - name: Propose the index update
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add tools/regulations.json
-          git diff --staged --quiet && exit 0
-          git commit -m "chore: regulations.json 자동 업데이트 ($(date -u +%Y-%m-%d))"
-          git push
+          [ "$GITHUB_REF" = "refs/heads/main" ] || exit 0
+          uv run --project tools python tools/propose_index_update.py /tmp/check_result.json
 
-      # Runs only after the push: an issue closed before a failed push could not be filed again.
-      # A manual run on another branch must not close issues that main's index still needs.
+      # Closes nothing while the index update waits for its merge. The merge starts a new run.
       - name: Close outdated issues
         env:
           GH_TOKEN: ${{ github.token }}
-        # Compared in the shell because `==` in an `if:` expression ignores case.
         run: |
           [ "$GITHUB_REF" = "refs/heads/main" ] || exit 0
-          uv run --project tools python tools/file_update_issues.py --close-outdated
+          uv run --project tools python tools/file_update_issues.py --close-outdated /tmp/check_result.json

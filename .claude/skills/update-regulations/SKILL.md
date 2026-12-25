@@ -23,9 +23,12 @@ uv run --project tools python -c "from playwright.sync_api import sync_playwrigh
 
 # gh 인증
 gh auth status
+
+# 주간 인덱스 PR이 열려 있지 않아야 함 — 출력이 비어 있어야 함
+gh pr list --head automation/regulations-index --state open --json url --jq '.[].url'
 ```
 
-하나라도 실패하면 사용자에게 원인과 해결 방법을 전하고 중단.
+하나라도 실패하면 사용자에게 원인과 해결 방법을 전하고 중단. 인덱스 PR이 열려 있으면 사용자가 먼저 병합해야 한다(PR 본문의 병합 방법 참고). 병합 전에는 `regulations.json`에 이전 fileNo와 삭제된 규정이 남아 있다.
 
 ## 실행 순서
 
@@ -34,7 +37,7 @@ gh auth status
 ```bash
 DATE=$(date +%Y-%m-%d)
 git switch -c "regulation-sync/$DATE" 2>/dev/null || git switch "regulation-sync/$DATE"
-# CI가 origin/main에 regulations.json을 이미 업데이트했으므로 rebase 필수
+# 병합된 인덱스 PR의 regulations.json 이 필요하므로 rebase 필수
 git fetch origin main
 git rebase origin/main || { git rebase --abort; echo 'Rebase conflict — resolve manually then re-run skill'; exit 1; }
 ```
@@ -54,9 +57,9 @@ gh issue list --label regulation-update --state open --limit 200 \
 삭제 → 변경 → 신규 순으로 처리(의존성 최소화).
 
 > **중요 — regulations.json 선(先)갱신 상태**  
-> The weekly workflow runs `check_updates.py --json --update` once, creates issues from the report and pushes the matching index only after issue creation succeeds. Check that the workflow completed successfully before processing its issues.
+> The weekly workflow runs `check_updates.py --json --update` once, creates issues from the report and then opens or updates one pull request with the matching index. The state below holds only after a person merges that pull request.
 > - **변경 이슈**: 엔트리의 `file_no` 는 이미 `새 fileNo` 로 바뀌어 있다(그 외 필드 `name`/`section`/`local_path` 는 유지). 마크다운 파일만 아직 구버전이다.  
-> - **신규 이슈**: 엔트리가 이미 추가돼 있으며 `section=""`, `domain=""`, `audience=[]`, `local_path=null`. 마크다운 파일은 없다. 이 스킬이 `section`/`domain`/`audience` 를 결정해 채우고 파일을 생성한다. 파일을 만들기 전에 fileNo 가 다시 바뀌면 `[신규 규정]` 이슈가 새 fileNo 로 교체된다.  
+> - **신규 이슈**: 엔트리도 마크다운 파일도 없다. 이 스킬이 `section`/`domain`/`audience` 를 결정해 엔트리를 추가하고 파일을 생성한다. 파일을 만들기 전에 fileNo 가 다시 바뀌면 `[신규 규정]` 이슈가 새 fileNo 로 교체된다.  
 > - **삭제 이슈**: 엔트리는 이미 제거됐다. 마크다운 파일만 남아 있을 수 있다. 이슈 body 의 `규정명 + 분류` 로 `규정/<section>/<name>.md` 를 역산해 삭제한다.
 
 ### 3. 삭제 이슈 처리 (per issue)
@@ -106,7 +109,7 @@ git commit -m "[FIX] 규정 갱신: <name> (fileNo=<new_fno>, closes #<N>)"
    its output to `/tmp/raw_<fno>.md`. Compare its first nonempty title with the
    issue name, ignoring whitespace. Website list titles can carry a neighboring
    regulation's name (1596 is `교수회 규정`, listed as `교수회평의회 규정`). If
-   they differ, use the verified body title to correct the index and report it.
+   they differ, use the verified body title for the index entry and report it.
    Never overwrite a destination based only on the website list title.
 1. **section 결정**: AskUserQuestion 으로 편/장 선택(기존 `regulations.json` 의 `section` 값 후보 + 직접 입력).
 2. 대상 경로 `DEST="규정/<section>/<name>.md"`. 이미 존재하면 스킵(사용자에게 보고).
@@ -119,7 +122,7 @@ git commit -m "[FIX] 규정 갱신: <name> (fileNo=<new_fno>, closes #<N>)"
      --out "<DEST>"
    ```
 5. **분류 태그 결정**: 규정 제1조(목적)·제2조(적용범위)를 읽고 `tools/taxonomy.py` 의 `DOMAINS` 에서 `domain` 1개, `AUDIENCES` 에서 `audience` 1개 이상을 고른다. 어휘에 없는 값을 쓰면 `check_quality.py` 가 실패한다.
-6. 품질 점검 통과 시 `regulations.json` 의 `file_no == <fno>` 엔트리를 갱신(Edit 툴):
+6. 품질 점검 통과 시 `regulations.json` 의 `regulations` 배열 끝에 엔트리를 추가(Edit 툴):
    ```json
    {
      "name": "<name>", "file_no": <fno>, "section": "<section>",
@@ -158,7 +161,7 @@ If the candidate check fails, mark that issue as failed and undo only its genera
 
 ## 재실행 안전성
 
-`regulations.json` 은 주간 워크플로가 선(先)갱신하므로 **스킵 판정 기준으로 쓰지 않는다**. 대신 마크다운 파일 상태와 git 로그를 기준으로 한다.
+변경·삭제는 인덱스 PR 이 `regulations.json` 을 선(先)갱신하므로 **스킵 판정 기준으로 쓰지 않는다**. 대신 마크다운 파일 상태와 git 로그를 기준으로 한다.
 
 각 이슈 처리 전 선체크:
 
@@ -172,7 +175,7 @@ If the candidate check fails, mark that issue as failed and undo only its genera
 - **개인정보 의심(`원문에 개인정보로 보이는 내용이 있어`)**: 이 저장소는 공개다. 사용자에게 fileNo 와 표시된 행 번호를 알리고 확인을 받는다. 해당 행의 내용은 이슈·PR·커밋에 옮기지 않는다. 사용자가 공개해도 된다고 답한 경우에만 `--personal-data-confirmed` 를 붙이고, 아니면 사용자가 정한 대로 RAW 파일에서 그 내용을 뺀 뒤 다시 변환한다. 답을 받을 수 없으면 그 이슈는 스킵한다.
 - **PDF 원본(`Official source is a PDF`)**: 자동 변환하지 않는다. 아래 "PDF 원본" 절차를 따른다.
 - **재정렬 품질 미달**: 위 점검 기준 중 하나 이상 실패 — 파일 원복 + 스킵.
-- **변경 이슈에서 `file_no == <new_fno>` 엔트리 부재**: 로컬 브랜치가 `origin/main`보다 뒤처진 경우가 대부분. `git fetch origin main && git rebase origin/main` 실행 후 재시도. 그래도 없으면 주간 워크플로(`--update` 단계)가 아직 안 돌았거나 실패한 것 — 사용자에게 안내.
+- **변경 이슈에서 `file_no == <new_fno>` 엔트리 부재**: 로컬 브랜치가 `origin/main`보다 뒤처진 경우가 대부분. `git fetch origin main && git rebase origin/main` 실행 후 재시도. 그래도 없으면 인덱스 PR 이 아직 병합되지 않았거나 주간 워크플로가 실패한 것 — 사용자에게 안내.
 
 ## PDF 원본
 

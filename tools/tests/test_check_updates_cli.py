@@ -78,16 +78,18 @@ def test_update_persists_changes_and_preserves_metadata(cli):
     by_number = {r["file_no"]: r for r in saved["regulations"]}
     assert by_number[101] == {**data["regulations"][0], "file_no": 101}
     assert 1 not in by_number and 2 not in by_number
-    assert by_number[102] == {"name": "신규 규정", "file_no": 102,
-                             "section": "", "domain": "", "audience": [], "local_path": None}
+    # The quality check rejects an entry without tags and a file, and with it the index pull request.
+    assert 102 not in by_number
     assert [r for r in saved["regulations"] if r["file_no"] < 100] == data["regulations"][2:]
     assert saved["source_url"] == data["source_url"]
     assert saved["last_checked"] != data["last_checked"]
     assert datetime.strptime(saved["last_checked"], "%Y-%m-%dT%H:%M:%SZ")
 
 
-def test_no_changes_leaves_index_byte_identical(cli):
-    path, _, _, run = cli
+@pytest.mark.parametrize("new", [{}, {102: "신규 규정"}])
+def test_nothing_to_apply_leaves_index_byte_identical(cli, new):
+    path, _, state, run = cli
+    state["web"].update(new)
     before = path.read_bytes()
     run("--update")
     assert path.read_bytes() == before

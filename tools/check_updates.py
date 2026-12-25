@@ -328,7 +328,11 @@ def print_json_report(
 
 
 def apply_updates(data: dict, changes: Changes) -> None:
-    """변경 사항을 regulations.json에 반영합니다."""
+    """fileNo 변경과 삭제를 regulations.json에 반영합니다.
+
+    신규 규정은 넣지 않는다. 분류 태그와 마크다운이 없는 엔트리는 check_quality.py 를 통과하지
+    못해 인덱스 PR 을 병합할 수 없게 만든다. update-regulations 스킬이 파일과 함께 등록한다.
+    """
     regulations = data["regulations"]
 
     # fileNo 변경 적용
@@ -340,18 +344,6 @@ def apply_updates(data: dict, changes: Changes) -> None:
     # 삭제된 규정 제거
     removed_fnos = {r["file_no"] for r in changes.removed}
     regulations = [r for r in regulations if r["file_no"] not in removed_fnos]
-
-    # 신규 규정 추가
-    for n in changes.new:
-        # domain/audience는 빈 값으로 시딩 — check_quality.py가 태그 누락을 잡는다
-        regulations.append({
-            "name": n["name"],
-            "file_no": n["file_no"],
-            "section": "",
-            "domain": "",
-            "audience": [],
-            "local_path": None,
-        })
 
     data["regulations"] = regulations
     data["last_checked"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -365,7 +357,7 @@ def main() -> None:
     parser.add_argument(
         "--update",
         action="store_true",
-        help="변경 사항을 regulations.json에 반영",
+        help="fileNo 변경과 삭제를 regulations.json에 반영 (신규 규정은 보고만 함)",
     )
     parser.add_argument(
         "--json",
@@ -428,10 +420,11 @@ def main() -> None:
         if args.check_revisions:
             print_revision_report(revised, revision_unknown, len(targets))
 
-    if args.update and changes.total:
+    applied = len(changes.changed) + len(changes.removed)
+    if args.update and applied:
         apply_updates(data, changes)
         if not args.json_output:
-            print(f"regulations.json 업데이트 완료 ({changes.total}건 반영)")
+            print(f"regulations.json 업데이트 완료 ({applied}건 반영)")
 
 
 if __name__ == "__main__":
