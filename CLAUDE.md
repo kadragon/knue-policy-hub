@@ -63,8 +63,8 @@ which office owns it, so two orthogonal tags are stored alongside it:
 - `audience` — one or more bound parties (학부생, 대학원생, 전임교원, 교직원, …)
 
 Allowed values live in `tools/taxonomy.py` (`DOMAINS` / `AUDIENCES`) — the single source of
-truth. `check_quality.py` fails on a missing or off-vocabulary tag, and `check_updates.py`
-seeds new entries with empty tags so the gate catches them.
+truth. `check_quality.py` fails on a missing or off-vocabulary tag, so `check_updates.py --update`
+only reports new regulations; the skill adds the complete entry together with the markdown file.
 
 `name` is the KNUE site's list label. When a regulation's own title differs from that label,
 record the document's title in `official_name` — `check_quality.py` compares the title line
@@ -80,7 +80,7 @@ file will overwrite an existing one.
 
 ```
 KNUE website → check_updates.py → GitHub issues (regulation-update label)
-                                  → regulations.json pre-updated by CI
+                                  → index pull request (automation/regulations-index), merged by a person
   → update-regulations skill → parse_preview.py → reformat_regulation.py
                              → markdown file + regulations.json local_path/section update
                              → commit on regulation-sync/YYYY-MM-DD branch
@@ -93,7 +93,7 @@ compares the latest date in each preview body against the local markdown to catc
 parses every preview with Playwright (~10 min), so it is opt-in and not part of the CI job —
 run it periodically by hand.
 
-The CI workflow (`check-regulation-updates.yml`, runs Monday 00:00 UTC) runs `check_updates.py --json --update` once, creates issues from that report, then pushes the matching index only after issue creation succeeds, and finally closes issues whose fileNo left the index. By the time the skill processes issues, `regulations.json` already has updated `file_no` values — only the markdown files and `section`/`local_path` fields remain to be filled in by the skill.
+The CI workflow (`check-regulation-updates.yml`, runs Monday 00:00 UTC) runs `check_updates.py --json --update` once, creates issues from that report, then opens or updates one pull request with the matching index (`main` accepts only checked commits). A person presses **Approve workflows to run** on it, because GitHub holds the checks of a pull request made with `GITHUB_TOKEN`, and merges it. Every push to `main` that changes `regulations.json` runs the workflow again; it closes the outdated issues once the index matches the website. After that merge `regulations.json` has the updated `file_no` values, and the skill updates the markdown files. New regulations are never in that pull request: their issue stays open until the skill adds the entry and the file.
 
 ### Regulation File Format
 
@@ -118,7 +118,8 @@ numbers have a gap. Known losses in stored files are listed in `_UNREPAIRED_ARTI
 | File | Role |
 |------|------|
 | `tools/check_updates.py` | Scrapes KNUE site, diffs against `regulations.json`, optionally applies changes; `--check-revisions` also diffs revision dates |
-| `tools/file_update_issues.py` | Weekly CI step: `check_updates.py --json` report → one `regulation-update` issue per change, skipping issues already open; `--close-outdated` runs after the index push and closes change/new issues whose fileNo left the index; an entry without `local_path` stays `[신규 규정]` when renumbered; owns the titles and body labels the skill reads |
+| `tools/file_update_issues.py` | Weekly CI step: `check_updates.py --json` report → one `regulation-update` issue per change, skipping issues already filed; `--close-outdated` closes change/new issues whose fileNo is neither in the index nor on the website, plus deletion issues whose regulation is still in the index, and does nothing while an index update is unmerged; an entry without `local_path` stays `[신규 규정]` when renumbered; owns the titles and body labels the skill reads |
+| `tools/propose_index_update.py` | Weekly CI step: puts the updated index on the bot branch and opens, updates or closes its single pull request; never approves or merges |
 | `tools/parse_preview.py` | Playwright headless scraper: preview URL → RAW markdown |
 | `tools/extract_body.js` | `parse_preview.py`가 페이지에서 평가하는 DOM→텍스트/표 추출기 (`tools/tests/test_extract_body.py`가 로컬 fixture로 검증) |
 | `tools/reformat_regulation.py` | Rule-based RAW → repository format converter |
@@ -137,4 +138,4 @@ run in CI at all.
 
 ## Branching
 
-The `update-regulations` skill creates `regulation-sync/YYYY-MM-DD` branches. All regulation content work goes through that pattern. The automated CI bot commits `regulations.json` updates directly to `main`.
+The `update-regulations` skill creates `regulation-sync/YYYY-MM-DD` branches. All regulation content work goes through that pattern. The weekly CI job owns `automation/regulations-index` and overwrites it; do not commit to that branch.

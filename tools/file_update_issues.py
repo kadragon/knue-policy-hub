@@ -1,16 +1,18 @@
 """File one GitHub issue per change in a `check_updates.py --json` report.
 
 Usage: python file_update_issues.py REPORT.json
-       python file_update_issues.py --close-outdated
+       python file_update_issues.py --close-outdated REPORT.json
 
-Requires an authenticated `gh`. A change whose issue is already open is skipped. A regulation whose
-Markdown was never created (`local_path` is null) stays a new regulation when its fileNo changes,
-and needs no deletion issue when it is removed. The update-regulations skill reads the titles and
-body labels, so keep both in sync with it.
+Requires an authenticated `gh`. The report repeats a change every week until the pull request with
+the index update is merged, so a change whose issue was already filed is skipped, also when a person
+closed that issue. A regulation whose Markdown was never created (`local_path` is null) stays a new
+regulation when its fileNo changes, and needs no deletion issue when it is removed. The
+update-regulations skill reads the titles and body labels, so keep both in sync with it.
 
-`--close-outdated` closes the open change and new-regulation issues whose fileNo is not in
-regulations.json. Run it only after the updated index is pushed: until then the old fileNo is still
-the recorded one, and the next run could not file a closed issue again.
+`--close-outdated` closes the open change and new-regulation issues whose fileNo is neither in
+regulations.json nor on the website, and the open deletion issues whose regulation is in
+regulations.json: processing one would delete a current file. It does nothing while the report still holds a changed or
+removed fileNo: the index update is then not merged, and its issues are still current.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from typing import NamedTuple
 
 LABEL = "regulation-update"
 INDEX_PATH = Path(__file__).parent / "regulations.json"
+_OUTDATED = "최신 인덱스와 맞지 않아 자동으로 종료합니다."  # marks the issues that close_outdated() closed
 
 
 class _Kind(NamedTuple):
@@ -35,7 +38,7 @@ class _Kind(NamedTuple):
     heading: str
     fields: tuple[tuple[str, str], ...]  # (body label, entry field)
     file_no_label: str  # the fileNo the skill processes; "이전 fileNo" is history only
-    in_index: bool  # the index holds that fileNo for as long as the issue is current
+    in_index: bool  # the index or the website holds that fileNo for as long as the issue is current
 
 
 _KINDS = (
@@ -46,7 +49,7 @@ _KINDS = (
     _Kind("new", "[신규 규정]", "신규 규정 감지", (
         ("규정명", "name"), ("fileNo", "file_no"),
     ), file_no_label="fileNo", in_index=True),
-    # A deletion issue names a fileNo that already left the index, so it is never outdated.
+    # The regulation leaves the index with the merge. It is back when the website lists it again.
     _Kind("removed", "[규정 삭제]", "규정 삭제 감지", (
         ("규정명", "name"), ("분류", "section"), ("기존 fileNo", "file_no"),
     ), file_no_label="기존 fileNo", in_index=False),
@@ -54,6 +57,7 @@ _KINDS = (
 
 _CURRENT_FILE_NO = re.compile(rf"\*\*(?:{'|'.join(k.file_no_label for k in _KINDS)})\*\*: *(\d+)")
 _INDEXED_PREFIXES = tuple(k.prefix for k in _KINDS if k.in_index)
+_DELETION_PREFIXES = tuple(k.prefix for k in _KINDS if not k.in_index)
 
 
 def _by_required_work(report: dict) -> dict:
@@ -87,13 +91,31 @@ def _current_file_no(body: str) -> str | None:
     return match[1] if match else None
 
 
-def _open_issues() -> list[dict]:
+def _issues(state: str, fields: str) -> list[dict]:
     found = subprocess.run(
-        ["gh", "issue", "list", "--label", LABEL, "--state", "open", "--limit", "1000",
-         "--json", "number,title,body"],
+        ["gh", "issue", "list", "--label", LABEL, "--state", state, "--limit", "1000",
+         "--json", fields],
         stdout=subprocess.PIPE, encoding="utf-8", check=True,
     )
     return json.loads(found.stdout)
+
+
+def _already_filed() -> set[tuple[str, str | None]]:
+    """Return the (title, fileNo) of every change that needs no new issue.
+
+    A closed issue counts when it is the newest one with its title. After a newer issue, or after
+    close_outdated(), the same fileNo is a new change: the website went back to it.
+    """
+    filed = set()
+    titles = set()
+    issues = _issues("all", "number,title,body,state,comments")
+    for issue in sorted(issues, key=lambda i: i["number"], reverse=True):
+        newest = issue["title"] not in titles
+        titles.add(issue["title"])
+        outdated = any(_OUTDATED in c["body"] for c in issue["comments"])
+        if issue["state"] == "OPEN" or (newest and not outdated):
+            filed.add((issue["title"], _current_file_no(issue["body"])))
+    return filed
 
 
 def file_issues(report: dict, today: str) -> None:
@@ -109,9 +131,9 @@ def file_issues(report: dict, today: str) -> None:
         ["gh", "label", "create", LABEL, "--color", "d93f0b", "--description", "규정 변경 감지"],
         stderr=subprocess.DEVNULL,
     )
-    already_open = {(i["title"], _current_file_no(i["body"])) for i in _open_issues()}
+    filed = _already_filed()
     for title, body in issues:
-        if (title, _current_file_no(body)) in already_open:
+        if (title, _current_file_no(body)) in filed:
             print(f"Skip duplicate: {title}", flush=True)
         else:
             subprocess.run(
@@ -120,28 +142,39 @@ def file_issues(report: dict, today: str) -> None:
             )
 
 
-def close_outdated(index: dict) -> None:
-    """Close the open issues that ask for a fileNo the index no longer has."""
-    indexed = {str(r["file_no"]) for r in index["regulations"]}
-    for issue in _open_issues():
-        if not issue["title"].startswith(_INDEXED_PREFIXES):
-            continue
-        file_no = _current_file_no(issue["body"])
-        if file_no is None or file_no in indexed:
+def close_outdated(report: dict, index: dict) -> None:
+    """Close the open issues that contradict an index that matches the website."""
+    if report["changed"] or report["removed"]:
+        print("인덱스 변경이 아직 main 에 병합되지 않아 이슈를 종료하지 않습니다.", flush=True)
+        return
+    current = {str(r["file_no"]) for r in index["regulations"] + report["new"]}
+    # The website lists these too, but the report cannot tell which regulation each one is.
+    current |= {str(n) for file_nos in report["duplicate_titles"].values() for n in file_nos}
+    # By name, because the regulation can come back with another fileNo.
+    withdrawn = {f"{prefix} {r['name']}" for prefix in _DELETION_PREFIXES for r in index["regulations"]}
+    for issue in _issues("open", "number,title,body"):
+        if issue["title"] in withdrawn:
+            reason = "이 규정은 삭제되지 않고 규정 인덱스에 남아 있습니다."
+        elif issue["title"].startswith(_INDEXED_PREFIXES):
+            file_no = _current_file_no(issue["body"])
+            if file_no is None or file_no in current:
+                continue
+            reason = f"fileNo {file_no} 이(가) 규정 인덱스와 웹사이트에 없습니다."
+        else:
             continue
         subprocess.run(
             ["gh", "issue", "close", str(issue["number"]), "--reason", "not planned",
-             "--comment", f"fileNo {file_no} 이(가) 더 이상 규정 인덱스에 없어 종료합니다. "
+             "--comment", f"{reason} {_OUTDATED} "
                           "같은 규정의 열린 이슈가 있으면 그 이슈를 처리하세요."],
             check=True,
         )
 
 
 def main() -> None:
+    report = json.loads(Path(sys.argv[-1]).read_text(encoding="utf-8"))
     if sys.argv[1] == "--close-outdated":
-        close_outdated(json.loads(INDEX_PATH.read_text(encoding="utf-8")))
+        close_outdated(report, json.loads(INDEX_PATH.read_text(encoding="utf-8")))
         return
-    report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     file_issues(report, datetime.now(timezone.utc).strftime("%Y-%m-%d"))
 
 

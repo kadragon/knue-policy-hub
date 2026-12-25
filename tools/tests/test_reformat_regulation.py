@@ -222,14 +222,14 @@ def test_body_tables_that_resemble_a_page_header_are_kept(table):
     assert table in reformat(f"{NAME}\n제1조(목적) 시험\n\n{table}\n", NAME)
 
 
-@pytest.mark.parametrize(("file_no", "source_title"), [
-    (868, LAW_NAME),
-    (875, "한국교원대학교 교육대학원 전문상담교사 양성 과정 운영 규정"),
-    (944, "定 款"),
+@pytest.mark.parametrize(("name", "source_title"), [
+    (LAW_NAME, LAW_NAME),
+    ("한국교원대학교 교육대학원 전문상담교사 인성과정운영 규정", "한국교원대학교 교육대학원 전문상담교사 양성 과정 운영 규정"),
+    ("한국교원대학교 발전기금재단 정관", "定 款"),
 ])
-def test_index_accepts_the_title_of_the_official_document(file_no, source_title):
+def test_index_accepts_the_title_of_the_official_document(name, source_title):
     index = Path(__file__).resolve().parents[1] / "regulations.json"
-    [entry] = [r for r in json.loads(index.read_text(encoding="utf-8"))["regulations"] if r["file_no"] == file_no]
+    [entry] = [r for r in json.loads(index.read_text(encoding="utf-8"))["regulations"] if r["name"] == name]
     result = reformat(f"{source_title}\n제1조(목적) 시험\n", entry["name"], entry.get("official_name"))
     assert result.startswith(f"# {entry['name']}\n")
 
