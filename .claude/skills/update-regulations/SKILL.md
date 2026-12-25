@@ -70,9 +70,9 @@ gh issue list --label regulation-update --state open --limit 200 \
 DEST="규정/<section>/<name>.md"
 if [ ! -f "$DEST" ]; then
   echo "skipped (이미 처리됨): #<N>"
-elif jq -e --arg p "$DEST" 'any(.regulations[]; .local_path == $p)' tools/regulations.json >/dev/null; then
-  # 인덱스에 남은 규정은 현행이다 — 삭제하지 않고 사용자에게 보고
-  echo "skipped (현행 규정): #<N>"
+elif ! jq -e --arg p "$DEST" 'all(.regulations[]; .local_path != $p)' tools/regulations.json >/dev/null; then
+  # 인덱스에 남은 규정은 현행이다. 인덱스를 읽지 못해도 삭제하지 않고 사용자에게 보고
+  echo "skipped (현행 규정이거나 인덱스 확인 실패): #<N>"
 else
   git rm -- "$DEST"
   git commit -m "[FIX] 규정 삭제: <name> (closes #<N>)"
