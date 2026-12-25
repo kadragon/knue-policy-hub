@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path
 
@@ -15,36 +14,36 @@ from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from parse_preview import EXTRACT_BODY_JS  # noqa: E402
-
-TBL_RE = re.compile(r"<<<TBL>>>\n(.*?)\n<<</TBL>>>", re.S)
+from parse_preview import Block, _run_extractor  # noqa: E402
 
 
 @pytest.fixture(scope="module")
 def extract():
-    """(html) -> extract_body.js 결과 문자열."""
+    """(html, file_no) -> extract_body.js 가 뽑은 본문 줄과 표."""
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         page = browser.new_page()
 
-        def run(html: str, confirmed_labels: list[list[str]] | None = None) -> str:
+        def run(html: str, file_no: int | None = None) -> list[Block]:
             page.set_content(html)
-            return page.evaluate(
-                f"""(confirmedLabels) => {{
-                    const extractBody = {EXTRACT_BODY_JS};
-                    return extractBody(document.body, confirmedLabels);
-                }}""",
-                confirmed_labels or [],
-            )
+            return _run_extractor(page, "document.body", file_no)
 
         yield run
         browser.close()
 
 
-def table_lines(text: str) -> list[str]:
-    m = TBL_RE.search(text)
-    assert m, f"표 sentinel 없음: {text!r}"
-    return m.group(1).splitlines()
+def table_lines(blocks: list[Block]) -> list[str]:
+    return next(block for block in blocks if isinstance(block, list))
+
+
+def test_text_and_tables_keep_document_order(extract):
+    html = """앞<table><tr><td>가</td><td>나</td></tr></table>뒤
+    <table><tr><td> </td></tr><tr></tr></table><p>끝  문단</p>"""
+    assert extract(html) == ["앞", ["| 가 | 나 |", "|---|---|"], "뒤", ["|  |", "|---|"], "끝  문단"]
+
+
+def test_empty_table_does_not_split_text(extract):
+    assert extract("<span>앞</span><table></table><span>뒤</span>") == ["앞뒤"]
 
 
 CASES = [
@@ -216,7 +215,7 @@ def test_confirmed_header_label_only(extract, tag):
     pieces = f"<{tag}>입학인재</{tag}><{tag}>관리과</{tag}>"
     html = f"""<table><tr><td>{pieces}</td><td><p>합격</p><p>불합격</p></td></tr>
     <tr><td>{pieces}</td><td><p>4.50</p><p>4.40-4.49</p></td></tr></table>"""
-    assert table_lines(extract(html, [["입학인재", "관리과"]])) == [
+    assert table_lines(extract(html, 1693)) == [
         "| 입학인재관리과 | 합격 / 불합격 |", "|---|---|",
         "| 입학인재 / 관리과 | 4.50 / 4.40-4.49 |",
     ]
@@ -226,6 +225,6 @@ def test_unconfirmed_or_changed_label_keeps_separator(extract):
     html = """<table><tr><td><p>입학인재</p><p>관리과</p></td>
     <td><p>입학인재</p><p>관리과장</p></td></tr></table>"""
     assert table_lines(extract(html))[0] == "| 입학인재 / 관리과 | 입학인재 / 관리과장 |"
-    assert table_lines(extract(html, [["입학인재", "관리과"]]))[0] == (
+    assert table_lines(extract(html, 1693))[0] == (
         "| 입학인재관리과 | 입학인재 / 관리과장 |"
     )

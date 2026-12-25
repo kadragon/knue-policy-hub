@@ -44,35 +44,41 @@ CONFIRMED_WRAPPED_HEADERS = {
     1693: [["입학인재", "관리과"]],
 }
 
-_TBL_START = "<<<TBL>>>"
-_TBL_END = "<<</TBL>>>"
+# One line of text, or the Markdown rows of one table.
+Block = str | list[str]
 
 
-def _run_extractor(page, root_js: str, file_no: int | None) -> list[str]:
-    """Run extract_body.js on the element root_js names; return its non-empty lines, stripped.
+def _run_extractor(page, root_js: str, file_no: int | None) -> list[Block]:
+    """Run extract_body.js on the element root_js names; return its content in document order.
 
-    A missing root yields no lines.
+    Text is split into non-empty, stripped lines. A missing root yields nothing.
     """
-    text: str = page.evaluate(
+    extracted: list[Block] = page.evaluate(
         f"""(confirmedLabels) => {{
             const extractBody = {EXTRACT_BODY_JS};
             const root = {root_js};
-            return root ? extractBody(root, confirmedLabels) : '';
+            return root ? extractBody(root, confirmedLabels) : [];
         }}""",
         CONFIRMED_WRAPPED_HEADERS.get(file_no, []),
     )
-    return [line.strip() for line in text.splitlines() if line.strip()]
+    blocks: list[Block] = []
+    for block in extracted:
+        if isinstance(block, list):
+            blocks.append(block)
+        else:
+            blocks.extend(line.strip() for line in block.splitlines() if line.strip())
+    return blocks
 
 
-def _extract_lines(page, file_no: int | None = None) -> list[str]:
-    """iframe#innerWrap > #content_body 에서 줄 배열을 뽑는다.
+def _extract_blocks(page, file_no: int | None = None) -> list[Block]:
+    """iframe#innerWrap > #content_body 에서 본문 줄과 표를 순서대로 뽑는다.
 
     innerText 는 요소의 layout 범위(overflow 등)에 의존하므로 대신 DOM 을 직접
     순회하여 블록 요소 경계마다 줄바꿈을 삽입한 뒤 전체 텍스트를 추출한다.
 
     <table> 요소는 일반 블록 처리에서 제외하고 extractTable() 로 위임해
-    마크다운 표 구조를 보존한다. sentinel(<<<TBL>>>…<<</TBL>>>)로 감싸
-    convert_to_markdown() 에서 그대로 통과시킨다.
+    마크다운 표 구조를 보존한다. 표는 행 목록으로 돌아오며
+    convert_to_markdown() 이 그대로 통과시킨다.
     """
     return _run_extractor(
         page,
@@ -123,6 +129,10 @@ def _verify_hwp_text(paragraphs: list[str], text: str, *, markdown: bool = False
                 raise RuntimeError("HWP source text missing from recovered content")
 
 
+def _collapse_spaces(line: str) -> str:
+    return re.sub(r"\s+", " ", line)
+
+
 def _recover_hwp(page, file_no: int) -> str:
     """Recover only from the official download for the same file number."""
     response = page.request.get(DOWNLOAD_URL.format(file_no=file_no), timeout=NAVIGATE_TIMEOUT_MS)
@@ -160,10 +170,12 @@ def _recover_hwp(page, file_no: int) -> str:
                 .map(el => el.textContent || '').join('\\n')
         """)
         _verify_hwp_text(recovered["paragraphs"], body_text)
-        lines = _run_extractor(recovery_page, "document.body", file_no)
         # HWP character runs can contain doubled spaces inside ordinary prose.
         # Only DOM tables carry column structure; suppress the RAW spacing heuristic.
-        markdown = convert_to_markdown([re.sub(r"\s+", " ", line) for line in lines])
+        markdown = convert_to_markdown([
+            _collapse_spaces(block) if isinstance(block, str) else [_collapse_spaces(row) for row in block]
+            for block in _run_extractor(recovery_page, "document.body", file_no)
+        ])
         _verify_hwp_text(recovered["paragraphs"], markdown, markdown=True)
         return markdown
     finally:
@@ -191,36 +203,17 @@ def _flush_table(buffer: list[list[str]], out: list[str]) -> None:
     buffer.clear()
 
 
-def convert_to_markdown(lines: list[str]) -> str:
-    """중간 마크다운 생성. AI 재포맷 전의 raw 형태."""
-    # Pre-pass: reassemble HTML-extracted table blocks (sentinel <<<TBL>>> … <<</TBL>>>)
-    # into list objects so the main loop can emit them verbatim without heuristic interference.
-    coalesced: list[str | list[str]] = []
-    in_tbl = False
-    tbl_lines: list[str] = []
-    for line in lines:
-        if line == _TBL_START:
-            in_tbl = True
-            tbl_lines = []
-        elif line == _TBL_END:
-            in_tbl = False
-            if tbl_lines:
-                coalesced.append(tbl_lines[:])
-        elif in_tbl:
-            tbl_lines.append(line)
-        else:
-            coalesced.append(line)
-
+def convert_to_markdown(blocks: list[Block]) -> str:
+    """중간 마크다운 생성. AI 재포맷 전의 raw 형태. 표는 휴리스틱 없이 그대로 싣는다."""
     out: list[str] = []
     table_buf: list[list[str]] = []
 
-    for item in coalesced:
-        if isinstance(item, list):
+    for raw in blocks:
+        if isinstance(raw, list):
             _flush_table(table_buf, out)
-            out.extend(item)
+            out.extend(raw)
             continue
 
-        raw: str = item
         if TABLE_SPLIT_RE.search(raw) and not H1_BRACKET_RE.match(raw) and not H2_PREFIX_RE.match(raw):
             table_buf.append([c.strip() for c in TABLE_SPLIT_RE.split(raw) if c.strip()])
             continue
@@ -262,12 +255,12 @@ def parse_preview(file_no: int, headless: bool = True) -> str:
                 _wait_for_completion(page)
             except PlaywrightTimeoutError:
                 return _recover_hwp(page, file_no)
-            lines = _extract_lines(page, file_no=file_no)
+            blocks = _extract_blocks(page, file_no=file_no)
         finally:
             browser.close()
-    if not lines:
+    if not blocks:
         raise RuntimeError(f"미리보기에서 본문을 추출하지 못했습니다 (fileNo={file_no})")
-    return convert_to_markdown(lines)
+    return convert_to_markdown(blocks)
 
 
 def main() -> None:

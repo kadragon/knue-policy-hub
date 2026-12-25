@@ -44,13 +44,7 @@ jobs:
 
       - name: Quality check (PR — changed files only)
         if: github.event_name == 'pull_request'
-        run: |
-          if [ ! -s /tmp/changed_files.txt ]; then
-            echo "변경된 규정 파일 없음 — 축 어휘 동기화만 검사"
-            python tools/check_quality.py --files
-          else
-            python tools/check_quality.py --files-from /tmp/changed_files.txt
-          fi
+        run: python tools/check_quality.py --files-from /tmp/changed_files.txt
 
       - name: Quality check (full)
         if: github.event_name == 'workflow_dispatch'

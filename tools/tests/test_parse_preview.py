@@ -39,7 +39,7 @@ def test_delayed_last_page_is_included(page):
         }, 200);
     }''')
     parse_preview._wait_for_completion(page)
-    assert parse_preview._extract_lines(page) == ["First page Last page"]
+    assert parse_preview._extract_blocks(page) == ["First page Last page"]
 
 
 @pytest.mark.parametrize("file_no,expected", [
@@ -51,8 +51,8 @@ def test_confirmed_labels_are_document_scoped(page, file_no, expected):
     page.set_content('''<iframe id="innerWrap" srcdoc="<div id=content_body>
     <table><tr><td><p>입학인재</p><p>관리과</p></td><td>구 분</td></tr>
     <tr><td>가</td><td>나</td></tr></table></div>"></iframe>''')
-    lines = parse_preview._extract_lines(page, file_no=file_no)
-    assert f"| {expected} | 구 분 |" in lines
+    [table] = parse_preview._extract_blocks(page, file_no=file_no)
+    assert table[0] == f"| {expected} | 구 분 |"
 
 
 @pytest.fixture
@@ -200,6 +200,13 @@ def test_hwp_table_bullets_keep_their_source_form(page, hwp_download):
     hwp_download["html"] = "<body><table><tr><td>□ 신청</td></tr><tr><td>완료</td></tr></table></body>"
     hwp_download["paragraphs"] = ["□ 신청", "완료"]
     assert "| □ 신청 |" in parse_preview._recover_hwp(page, 1598).splitlines()
+
+
+def test_hwp_blank_table_cells_keep_single_spaces(page, hwp_download):
+    hwp_download["html"] = ("<body><p>앞</p><table><tr><td colspan=2>구 분</td></tr>"
+                            "<tr><td>가</td><td>나</td></tr></table><p>뒤</p></body>")
+    hwp_download["paragraphs"] = ["앞", "구 분", "가", "나", "뒤"]
+    assert parse_preview._recover_hwp(page, 1598) == "앞\n| 구 분 | |\n|---|---|\n| 가 | 나 |\n뒤\n"
 
 
 def test_repeated_numeric_paragraphs_preserve_boundaries():

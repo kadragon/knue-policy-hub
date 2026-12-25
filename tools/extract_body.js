@@ -1,7 +1,8 @@
 // Extracted from parse_preview.py so the table logic can be exercised against local
 // HTML fixtures (tools/tests/test_extract_body.py) instead of only the live site.
 // Optional exact header-piece sequences must be verified for the source document.
-// Evaluates to a function: (root: Element, confirmedLabels?: string[][]) => string.
+// Evaluates to a function: (root: Element, confirmedLabels?: string[][]) => (string | string[])[].
+// The result keeps document order: a string per stretch of text, a list of Markdown rows per table.
 (root, confirmedLabels = []) => {
     const BLOCK_TAGS = new Set([
         'P','DIV','LI','TR','TD','TH','CAPTION','ARTICLE','SECTION',
@@ -145,7 +146,7 @@
     function extractTable(table) {
         const grid = cellGrid(collectRows(table));
         const width = Math.max(0, ...grid.map(row => row.length));
-        if (!width) return '';
+        if (!width) return [];
         const depth = headerDepth(grid);
         const data = [];
         if (depth > 1) {
@@ -187,7 +188,7 @@
             // repeating down, so each body row still reads on its own.
             data.push(Array.from(row, (cell, c) => cell?.col === c ? cell.text : ''));
         });
-        if (!data.length) return '';
+        if (!data.length) return [];
         const cols = Math.max(...data.map(r => r.length));
         const norm = data.map(r => [...r, ...Array(cols - r.length).fill('')]);
         const mdLines = [];
@@ -196,20 +197,28 @@
         for (const row of norm.slice(1)) {
             mdLines.push('| ' + row.join(' | ') + ' |');
         }
-        return '\n<<<TBL>>>\n' + mdLines.join('\n') + '\n<<</TBL>>>\n';
+        return mdLines;
     }
+    const blocks = [];
+    let text = '';
     function walk(node) {
-        if (node.nodeType === 3) return node.nodeValue || '';
-        if (node.nodeType !== 1) return '';
+        if (node.nodeType === 3) { text += node.nodeValue || ''; return; }
+        if (node.nodeType !== 1) return;
         const tag = (node.tagName || '').toUpperCase();
-        if (tag === 'SCRIPT' || tag === 'STYLE') return '';
-        if (tag === 'TABLE') return extractTable(node);
+        if (tag === 'SCRIPT' || tag === 'STYLE') return;
+        if (tag === 'TABLE') {
+            const rows = extractTable(node);
+            // A table without content does not split the text around it.
+            if (rows.length) { blocks.push(text, rows); text = ''; }
+            return;
+        }
         const isBlock = BLOCK_TAGS.has(tag);
-        let text = isBlock ? '\n' : '';
-        for (const child of node.childNodes) text += walk(child);
         if (isBlock) text += '\n';
-        return text;
+        for (const child of node.childNodes) walk(child);
+        if (isBlock) text += '\n';
     }
 
-    return walk(root);
+    walk(root);
+    blocks.push(text);
+    return blocks;
 }
