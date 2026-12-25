@@ -1,4 +1,4 @@
-"""Regression coverage for text once missing from the published corpus (#126, #128, #130)."""
+"""Regression coverage for text once missing from the published corpus (#126, #128, #130, #133)."""
 
 import json
 import re
@@ -158,6 +158,16 @@ def test_stored_supplementary_provisions(name, expected):
     [
         ("설치령", [
             "② 제1항의 규정에 의한 단과대학ㆍ대학원 및 학과등에 장을 각각 두되, 단과대학 및 대학원의 장은 교수 또는 부교수로 겸하여 임명하고, 학과등의 장은 교수ㆍ부교수 또는 조교수로 겸하여 임명한다. <개정 2019. 7. 2., 2024. 3. 12.>",
+        ]),
+        # First supplementary provision, up to the heading of the next one
+        ("교육대학원 전문상담교사 인성과정운영 규정", [
+            "4. 기타 전문상담교사양성과정 운영에 관한 중요한 사항",
+            "### 부칙",
+            "### 제1조(시행일)",
+            "이 규정은 공포한 날부터 시행한다.",
+            "### 제2조(경과조치)",
+            "1999학년도 전문상담교사양성과정에 입학하여 이수한 자는 이 규정에 의하여 이수한 것으로 본다.",
+            "### 부칙(2003. 10. 1.)",
         ]),
         # Curriculum table and certificate form, up to the last line of the official text
         ("교육대학원 전문상담교사 인성과정운영 규정", [
