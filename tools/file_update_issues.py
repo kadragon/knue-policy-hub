@@ -97,14 +97,20 @@ def _open_issues() -> list[dict]:
 
 
 def file_issues(report: dict, today: str) -> None:
-    """File the missing issues. Any gh failure on an issue raises."""
+    """File the missing issues. Any gh failure on an issue raises.
+
+    A report that calls for no issue makes no gh call, so a week without changes cannot fail here.
+    """
+    issues = issues_for(report, today)
+    if not issues:
+        return
     # The label normally exists already, so a failure here is expected.
     subprocess.run(
         ["gh", "label", "create", LABEL, "--color", "d93f0b", "--description", "규정 변경 감지"],
         stderr=subprocess.DEVNULL,
     )
     already_open = {(i["title"], _current_file_no(i["body"])) for i in _open_issues()}
-    for title, body in issues_for(report, today):
+    for title, body in issues:
         if (title, _current_file_no(body)) in already_open:
             print(f"Skip duplicate: {title}", flush=True)
         else:
