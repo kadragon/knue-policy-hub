@@ -89,7 +89,8 @@ def _drop_page_headers(lines: list[str], title: str) -> list[str]:
         after = i
         while after < len(lines) and not lines[after].strip():
             after += 1
-        if _norm_title(_single_table_row(lines, after).strip("| ")) == _norm_title(title):
+        running = re.fullmatch(r"\|([^|]*)\|", _single_table_row(lines, after))
+        if running and _norm_title(running.group(1).strip()) == _norm_title(title):
             i = after + 2
     return out
 
