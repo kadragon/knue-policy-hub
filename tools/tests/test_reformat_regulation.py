@@ -95,6 +95,15 @@ def test_chapter_with_spaces_inside_its_number_is_a_chapter_heading():
     ]
 
 
+@pytest.mark.parametrize(("line", "heading"), [
+    ("제7조 (수학의 허가) 시험", "## 제7조(수학의 허가)"),  # fileNo 872, 901, 930, 937
+    ("제4조2(연구소) 시험", "## 제4조2(연구소)"),  # fileNo 1599, 895
+])
+def test_other_article_layouts_of_the_sources_get_a_heading(line, heading):
+    result = reformat(f"{NAME}\n제1조(목적) 시험\n{line}\n", NAME)
+    assert result.endswith(f"\n시험\n\n{heading}\n\n시험\n")
+
+
 LAW_NAME = "한국교원대학교 설치령"
 
 

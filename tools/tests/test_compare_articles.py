@@ -177,9 +177,9 @@ def test_deletion_sentence_stays_in_its_article(tmp_path):
 def test_malformed_number_is_not_truncated_to_the_article_before_it(tmp_path):
     old = _md("### 제10조(위원회)\n\n같다.\n", "### 제10조2(소위원회)\n\n소위원회 본문.\n")
     new = _md("### 제10조(위원회)\n\n같다.\n", "### 제10조의2(소위원회)\n\n소위원회 본문.\n")
-    # The malformed heading is not an article, so it neither collides with 제10조
-    # nor leaks into it: only the corrected 제10조의2 shows up, as an addition.
-    assert _rows(_compare(old, new, tmp_path)) == ["added"]
+    # 제10조2 neither collides with 제10조 nor leaks into it, and the corrected number
+    # is not presumed to be the same article.
+    assert _rows(_compare(old, new, tmp_path)) == ["deleted", "added"]
 
 
 def test_trailing_attachment_does_not_modify_last_article(tmp_path):
