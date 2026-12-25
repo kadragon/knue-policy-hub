@@ -142,6 +142,13 @@ def _recover_hwp(page, file_no: int) -> str:
         data = response.body()
     finally:
         response.dispose()
+    if data.startswith(b"%PDF-"):
+        # The preview page redirects to the PDF itself, so no viewer ever loads. A PDF has no
+        # paragraph or table structure to verify against, so nothing is converted.
+        raise RuntimeError(
+            f"Official source is a PDF, so no text or tables were converted (fileNo={file_no}). "
+            "Follow 'PDF 원본' in the update-regulations skill"
+        )
     if not data.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
         raise RuntimeError(f"Official download is not an HWP compound file (fileNo={file_no})")
     with TemporaryDirectory(prefix="knue-hwp-") as tmp:
@@ -250,7 +257,10 @@ def convert_to_markdown(blocks: list[Block]) -> str:
 
 
 def parse_preview(file_no: int, headless: bool = True) -> str:
-    """Return the regulation's RAW Markdown, from its HWP file when the viewer never completes."""
+    """Return the regulation's RAW Markdown, from its HWP file when the viewer never completes.
+
+    A regulation published only as a PDF raises RuntimeError.
+    """
     url = PREVIEW_URL.format(file_no=file_no)
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=headless)

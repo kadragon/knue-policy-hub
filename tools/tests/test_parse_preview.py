@@ -171,6 +171,14 @@ def test_unrecoverable_hwp_is_rejected(page, hwp_download, monkeypatch, failure)
     assert len(page.context.pages) == 1
 
 
+def test_pdf_only_source_says_what_is_missing(page, hwp_download):
+    # fileNo 1711: the preview page redirects to a PDF and the download is the same PDF.
+    hwp_download["data"] = b"%PDF-1.4\n"
+    with pytest.raises(RuntimeError, match=r"source is a PDF.*no text or tables.*fileNo=1711.*PDF 원본"):
+        parse_preview._recover_hwp(page, 1711)
+    assert hwp_download["disposed"]
+
+
 def test_repeated_source_cell_loss_is_rejected():
     with pytest.raises(RuntimeError, match="missing"):
         parse_preview._verify_hwp_text(["Same cell", "Same cell"], "Same cell")
