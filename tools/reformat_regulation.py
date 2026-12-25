@@ -25,8 +25,8 @@ _HISTORY_RE = re.compile(
     r"|^\[시행\s+\d{4}\."
 )
 
-# 장(章): "제N장 제목" 독립 줄
-_CHAPTER_RE = re.compile(r"^(제\d+장)\s+(.+)$")
+# 장(章): "제N장 제목" 독립 줄 — 원문이 "제 1 장 총 칙" 처럼 번호를 띄우기도 한다
+_CHAPTER_RE = re.compile(r"^(제\s*\d+\s*장)\s+(.+)$")
 
 # 절(節): "제N절 제목" 독립 줄
 _SECTION_RE = re.compile(r"^(제\d+절)\s+(.+)$")
@@ -248,7 +248,8 @@ def reformat(raw: str, reg_name: str, source_name: str | None = None) -> str:
         m = _CHAPTER_RE.match(ln)
         if m:
             _push_blank(out)
-            out.append(f"## {m.group(1)} {m.group(2)}")
+            number = re.sub(r"\s+", "", m.group(1))
+            out.append(f"## {number} {m.group(2)}")
             out.append("")
             continue
 

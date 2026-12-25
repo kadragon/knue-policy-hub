@@ -86,6 +86,15 @@ def test_body_sentence_that_starts_with_an_article_number_stays_text(line):
     assert f"\n시험\n{line}\n" in reformat(f"{NAME}\n제1조(목적) 시험\n{line}\n", NAME)
 
 
+def test_chapter_with_spaces_inside_its_number_is_a_chapter_heading():
+    # Layout of the live previews of fileNo 872, 882, 930 and 944. Letter spacing in the title stays
+    # (docs/editorial-conventions.md).
+    result = reformat(f"{NAME}\n제 1 장 총 칙\n제1조(목적) 시험\n제 2 장 재산과 회계\n제2조(재산) 시험\n", NAME)
+    assert [ln for ln in result.splitlines() if ln.startswith("#")][1:] == [
+        "## 제1장 총 칙", "### 제1조(목적)", "## 제2장 재산과 회계", "### 제2조(재산)",
+    ]
+
+
 LAW_NAME = "한국교원대학교 설치령"
 
 
