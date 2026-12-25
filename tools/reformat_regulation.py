@@ -54,8 +54,45 @@ _AMENDMENT_REST_RE = re.compile(r'^중[\s“"]|한다\.?$')
 _TABLE_SEP_RE = re.compile(r"^\|[-| ]+\|$")
 
 
+# 국가법령정보센터 문서가 쪽마다 반복하는 머리말 표의 행
+_PAGE_HEADER_RE = re.compile(r"^\|\s*법제처\s*\|\s*-\s*\d+\s*/\s*\d+\s*-\s*\|\s*국가법령정보센터\s*\|$")
+
+
 def _is_noise(line: str) -> bool:
     return bool(_NOISE_RE.match(line))
+
+
+def _single_table_row(lines: list[str], i: int) -> str:
+    """Return the row of the one-row table at line i, or "" for anything else."""
+    table = [ln.strip() for ln in lines[i:i + 3]]
+    if len(table) < 2 or not table[0].startswith("|") or not _TABLE_SEP_RE.match(table[1]):
+        return ""
+    if len(table) == 3 and table[2].startswith("|"):
+        return ""
+    return table[0]
+
+
+def _drop_page_headers(lines: list[str], title: str) -> list[str]:
+    """Drop the page headers a law-site document repeats on every page.
+
+    Each is a one-row table (`| 법제처 | - 1 / 2 - | 국가법령정보센터 |`), followed by a
+    one-cell table with the running title. A title table anywhere else is body content.
+    """
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        if not _PAGE_HEADER_RE.match(_single_table_row(lines, i)):
+            out.append(lines[i])
+            i += 1
+            continue
+        i += 2
+        after = i
+        while after < len(lines) and not lines[after].strip():
+            after += 1
+        running = re.fullmatch(r"\|([^|]*)\|", _single_table_row(lines, after))
+        if running and _norm_title(running.group(1).strip()) == _norm_title(title):
+            i = after + 2
+    return out
 
 
 def _table_row_as_history(line: str) -> str | None:
@@ -119,10 +156,10 @@ def _norm_title(text: str) -> str:
 
 def reformat(raw: str, reg_name: str, source_name: str | None = None) -> str:
     raw = _normalize_chars(raw)
-    lines = [ln.rstrip() for ln in raw.splitlines()]
+    expected_title = source_name or reg_name
+    lines = _drop_page_headers([ln.rstrip() for ln in raw.splitlines()], expected_title)
     # Validate before discarding the source title or writing the destination H1.
     source_title = next((ln.strip() for ln in lines if ln.strip() and not _is_noise(ln.strip())), "")
-    expected_title = source_name or reg_name
     if _norm_title(source_title) != _norm_title(expected_title):
         raise ValueError(f"Source title mismatch: expected {expected_title!r}, got {source_title!r}")
 

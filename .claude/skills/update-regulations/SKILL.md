@@ -169,8 +169,22 @@ If the candidate check fails, mark that issue as failed and undo only its genera
 ## 실패 케이스
 
 - **파싱 실패(본문 0줄)**: `parse_preview.py` 가 exit 1 — 해당 이슈만 스킵.
+- **PDF 원본(`Official source is a PDF`)**: 자동 변환하지 않는다. 아래 "PDF 원본" 절차를 따른다.
 - **재정렬 품질 미달**: 위 점검 기준 중 하나 이상 실패 — 파일 원복 + 스킵.
 - **변경 이슈에서 `file_no == <new_fno>` 엔트리 부재**: 로컬 브랜치가 `origin/main`보다 뒤처진 경우가 대부분. `git fetch origin main && git rebase origin/main` 실행 후 재시도. 그래도 없으면 주간 워크플로(`--update` 단계)가 아직 안 돌았거나 실패한 것 — 사용자에게 안내.
+
+## PDF 원본
+
+`parse_preview.py` 가 `Official source is a PDF` 로 끝나면 공식 원본이 PDF 뿐이다(예: 한국교원대학교 학칙, fileNo 1711). PDF 에는 문단·표 구조가 없어 누락과 순서 바뀜을 검증할 수 없으므로 도구가 변환하지 않는다. 본문을 손으로 다시 입력하거나 OCR 로 읽지 않는다.
+
+1. 원본을 `mktemp -d` 로 만든 디렉터리에 내려받는다: `https://www.knue.ac.kr/downloadContentsFile.do?key=392&fileNo=<N>`
+2. 담당 부서에서 같은 개정본의 HWP 를 받을 수 있는지 사용자에게 먼저 묻는다. 받은 HWP 와 PDF 의 공포일·규정 번호가 같은지 확인하고, 아래 3~5 단계의 원문으로 쓴다.
+3. HWP 가 없으면 PDF 의 텍스트를 복사해 기존 마크다운에서 바뀐 부분만 고친다. PDF 의 개정 이력과 `<개정 …>`·`<신설 …>` 표시로 바뀐 조문·부칙·별표·별지를 찾고, 바뀌지 않은 조문은 건드리지 않는다. 줄바꿈으로 끊긴 문장은 잇고 쪽 번호(`- N -`)는 뺀다.
+4. 바뀐 표는 PDF 화면과 행·열을 하나씩 대조한다. 복사한 텍스트의 칸 순서를 믿지 않는다. 텍스트를 복사할 수 없는 PDF(스캔본)나 기존 마크다운이 없는 신규 규정은 처리하지 않고 사용자에게 보고한다.
+5. "품질 점검"을 통과시키고 `tools/compare_articles.py` 로 이전 파일과 비교해 의도한 조문만 바뀌었는지 확인한다. 부칙·별표·별지는 비교에서 빠지므로 `git diff` 로 따로 본다.
+6. 보고에 "PDF 원본, 수동 반영"과 고친 조문을 적는다.
+
+`check_updates.py --check-revisions` 도 이런 규정을 "판정 불가"로 보고한다. PDF 의 마지막 개정일을 마크다운과 직접 비교한다.
 
 ## 관련 파일
 

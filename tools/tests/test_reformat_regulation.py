@@ -1,5 +1,6 @@
 """Source identity and table preservation at the RAW-to-Markdown boundary."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -61,3 +62,60 @@ def test_blank_lines_around_a_table_are_kept():
     body = "1. 학력\n\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n\n② 다음 항"
     result = reformat(f"{NAME}\n제1조(목적) 시험\n{body}\n", NAME)
     assert body in result
+
+
+LAW_NAME = "한국교원대학교 설치령"
+
+
+def law_page_header(page):
+    return f"| 법제처 | - {page} / 2 - | 국가법령정보센터 |\n|---|---|---|\n\n| {LAW_NAME} |\n|---|\n"
+
+
+def test_law_site_page_headers_are_dropped():
+    # Layout of the live preview of fileNo 868.
+    raw = (f"{law_page_header(1)}\n{LAW_NAME}\n[시행 2024. 3. 12.] [대통령령 제34299호]\n"
+           f"제1조(목적) 시험\n\n{law_page_header(2)}\n제10조(하부조직) 시험\n")
+    assert reformat(raw, LAW_NAME) == (
+        f"# {LAW_NAME}\n\n[시행 2024. 3. 12.] [대통령령 제34299호]\n\n---\n\n"
+        "## 제1조(목적)\n\n시험\n\n## 제10조(하부조직)\n\n시험\n"
+    )
+
+
+def test_running_title_with_a_full_text_label_is_dropped():
+    header = law_page_header(1).replace(f"| {LAW_NAME} |", f"| {LAW_NAME} 전문 |")
+    result = reformat(f"{header}\n{LAW_NAME}\n제1조(목적) 시험\n", LAW_NAME)
+    assert result == f"# {LAW_NAME}\n\n## 제1조(목적)\n\n시험\n"
+
+
+def test_wider_table_after_a_page_header_is_kept():
+    header = law_page_header(2).split("\n\n")[0]
+    table = f"| {LAW_NAME} |  |\n|---|---|"
+    result = reformat(f"{LAW_NAME}\n제1조(목적) 시험\n\n{header}\n\n{table}\n", LAW_NAME)
+    assert table in result
+    assert "법제처" not in result
+
+
+def test_page_header_does_not_stand_in_for_the_source_title():
+    with pytest.raises(ValueError, match="Source title mismatch"):
+        reformat(f"{law_page_header(1)}\n한국교원대학교 다른 규정\n제1조(목적) 시험\n", LAW_NAME)
+
+
+@pytest.mark.parametrize("table", [
+    f"| {NAME} |\n|---|",
+    "| 043-230-3114 | - 1 / 2 - |\n|---|---|",
+    "| 법제처 | - 1 / 2 - | 국가법령정보센터 |\n|---|---|---|\n| 가 | 나 | 다 |",
+])
+def test_body_tables_that_resemble_a_page_header_are_kept(table):
+    assert table in reformat(f"{NAME}\n제1조(목적) 시험\n\n{table}\n", NAME)
+
+
+@pytest.mark.parametrize(("file_no", "source_title"), [
+    (868, LAW_NAME),
+    (875, "한국교원대학교 교육대학원 전문상담교사 양성 과정 운영 규정"),
+    (944, "定 款"),
+])
+def test_index_accepts_the_title_of_the_official_document(file_no, source_title):
+    index = Path(__file__).resolve().parents[1] / "regulations.json"
+    [entry] = [r for r in json.loads(index.read_text(encoding="utf-8"))["regulations"] if r["file_no"] == file_no]
+    result = reformat(f"{source_title}\n제1조(목적) 시험\n", entry["name"], entry.get("official_name"))
+    assert result.startswith(f"# {entry['name']}\n")

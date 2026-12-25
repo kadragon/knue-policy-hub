@@ -122,7 +122,9 @@ conversion failures/timeouts, omitted text, and unsupported drawings/images.
 HTML extraction runs with page scripts disabled and asset requests blocked.
 Temporary downloads and the recovery browser context are removed on failure too.
 No partial viewer text is returned when recovery fails. HWPX and OCR remain
-unsupported. Text coverage checks do not prove visual layout fidelity; unusual
+unsupported. A PDF-only source (fileNo 1711 redirects its preview to a PDF) stops
+with its own message; the update-regulations skill describes the manual path.
+Text coverage checks do not prove visual layout fidelity; unusual
 objects are rejected rather than guessed.
 
 Local regression tests cover routing, unchanged complete-preview behavior,
