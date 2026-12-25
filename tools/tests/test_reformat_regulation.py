@@ -88,8 +88,8 @@ def test_page_header_does_not_stand_in_for_the_source_title():
 
 @pytest.mark.parametrize("table", [
     f"| {NAME} |\n|---|",
-    "| 043-230-3114 |\n|---|",
-    "| 법제처 | - 1 / 2 - |\n|---|---|\n| 가 | 나 |",
+    "| 043-230-3114 | - 1 / 2 - |\n|---|---|",
+    "| 법제처 | - 1 / 2 - | 국가법령정보센터 |\n|---|---|---|\n| 가 | 나 | 다 |",
 ])
 def test_body_tables_that_resemble_a_page_header_are_kept(table):
     assert table in reformat(f"{NAME}\n제1조(목적) 시험\n\n{table}\n", NAME)

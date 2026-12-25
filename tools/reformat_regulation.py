@@ -12,12 +12,10 @@ import sys
 import unicodedata
 from pathlib import Path
 
-_PAGE_NO = r"^-\s*\d+\s*/\s*\d+\s*-$"  # - N / M -
-
 # 노이즈 패턴 — 조용히 제거
 _NOISE_RE = re.compile(
     r"^(?:법제처|국가법령정보센터)$"
-    rf"|{_PAGE_NO}"
+    r"|^-\s*\d+\s*/\s*\d+\s*-$"          # - N / M -
     r"|^\d{2,4}-\d{3,4}-\d{4}$"           # 전화번호
 )
 
@@ -56,18 +54,22 @@ _AMENDMENT_REST_RE = re.compile(r'^중[\s“"]|한다\.?$')
 _TABLE_SEP_RE = re.compile(r"^\|[-| ]+\|$")
 
 
+# 국가법령정보센터 문서가 쪽마다 반복하는 머리말 표의 행
+_PAGE_HEADER_RE = re.compile(r"^\|\s*법제처\s*\|\s*-\s*\d+\s*/\s*\d+\s*-\s*\|\s*국가법령정보센터\s*\|$")
+
+
 def _is_noise(line: str) -> bool:
     return bool(_NOISE_RE.match(line))
 
 
-def _single_row_cells(lines: list[str], i: int) -> list[str]:
-    """Return the non-empty cells of the one-row table at line i, or [] for anything else."""
+def _single_table_row(lines: list[str], i: int) -> str:
+    """Return the row of the one-row table at line i, or "" for anything else."""
     table = [ln.strip() for ln in lines[i:i + 3]]
     if len(table) < 2 or not table[0].startswith("|") or not _TABLE_SEP_RE.match(table[1]):
-        return []
+        return ""
     if len(table) == 3 and table[2].startswith("|"):
-        return []
-    return [c.strip() for c in table[0].strip("|").split("|") if c.strip()]
+        return ""
+    return table[0]
 
 
 def _drop_page_headers(lines: list[str], title: str) -> list[str]:
@@ -79,8 +81,7 @@ def _drop_page_headers(lines: list[str], title: str) -> list[str]:
     out: list[str] = []
     i = 0
     while i < len(lines):
-        cells = _single_row_cells(lines, i)
-        if not (any(re.match(_PAGE_NO, c) for c in cells) and all(_is_noise(c) for c in cells)):
+        if not _PAGE_HEADER_RE.match(_single_table_row(lines, i)):
             out.append(lines[i])
             i += 1
             continue
@@ -88,8 +89,7 @@ def _drop_page_headers(lines: list[str], title: str) -> list[str]:
         after = i
         while after < len(lines) and not lines[after].strip():
             after += 1
-        running = _single_row_cells(lines, after)
-        if len(running) == 1 and _norm_title(running[0]) == _norm_title(title):
+        if _norm_title(_single_table_row(lines, after)) == f"|{_norm_title(title)}|":
             i = after + 2
     return out
 
