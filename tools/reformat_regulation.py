@@ -213,7 +213,7 @@ _PERSONAL_DATA = {
         r"[가-힣]\s*(?:산\s*)?\d+(?:\s*-\s*\d+)?\s*번지"
         r"|(?<![0-9A-Za-z])[0-9A-Za-z]+동\s*\d+\s*호"
         r"|[가-힣]\d*[동리가]\s+(?:산\s*)?\d+\s*-\s*\d+(?!\d)"
-        r"|[가-힣][시군구읍면]\s+[가-힣]+\d*[동리가]\s+(?:산\s*)?\d+(?!\d|\.\s)"  # "연구 활동⏎4. " 는 호 번호
+        r"|[가-힣][시군구읍면]\s+[가-힣]+\d*[동리가]\s+(?:산\s*)?\d+"
         r"|(?<![가-힣])(?!강내면\s+(?:태성탑연로|가로수로))[가-힣]+[시군구읍면동리]\s+[0-9가-힣·]*[가-힣]\d*(?:로|길)\s*(?:\d+번길\s*)?\d+"
     ),
 }
@@ -226,10 +226,12 @@ def personal_data_lines(raw: str) -> list[str]:
              if line.strip()]
     found: list[str] = []
     for (i, line), (after, following) in zip(lines, [*lines[1:], (0, "")]):
+        # The item number in "연구 활동⏎4. 교육" is not a lot number.
+        joined = f"{line} " + re.sub(r"^\s*\d+\.\s", "", following)
         for kind, pattern in _PERSONAL_DATA.items():
             if pattern.search(line):
                 found.append(f"{i}행 {kind}")
-            elif not pattern.search(following) and pattern.search(f"{line} {following}"):
+            elif not pattern.search(following) and pattern.search(joined):
                 found.append(f"{i}~{after}행 {kind}")
     return found
 
