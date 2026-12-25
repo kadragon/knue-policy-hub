@@ -228,3 +228,15 @@ def test_hwp_explicit_line_breaks_preserve_source_units(page, hwp_download):
     hwp_download["html"] = "<body><p>First clause\nSecond clause</p></body>"
     hwp_download["paragraphs"] = ["First clause", "Second clause"]
     assert parse_preview._recover_hwp(page, 1598) == "First clause\nSecond clause\n"
+
+
+@pytest.mark.parametrize("blocks", [
+    [["| 가 | 나 |", "|---|---|", "| 1 | 2 |"], ["| 다 | 라 |", "|---|---|", "| 3 | 4 |"]],
+    # Space-aligned text becomes a table too, on either side of an extracted one.
+    ["가  나", "1  2", ["| 다 | 라 |", "|---|---|", "| 3 | 4 |"]],
+    [["| 가 | 나 |", "|---|---|", "| 1 | 2 |"], "다  라", "3  4"],
+])
+def test_adjacent_tables_are_separated_by_a_blank_line(blocks):
+    assert parse_preview.convert_to_markdown(blocks) == (
+        "| 가 | 나 |\n|---|---|\n| 1 | 2 |\n\n| 다 | 라 |\n|---|---|\n| 3 | 4 |\n"
+    )

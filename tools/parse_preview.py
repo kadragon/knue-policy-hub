@@ -182,6 +182,13 @@ def _recover_hwp(page, file_no: int) -> str:
         recovery_context.close()
 
 
+def _append_table(rows: list[str], out: list[str]) -> None:
+    # Without a blank line Markdown reads this table's rows as part of the previous one.
+    if out and out[-1].startswith("|"):
+        out.append("")
+    out.extend(rows)
+
+
 def _flush_table(buffer: list[list[str]], out: list[str]) -> None:
     if not buffer:
         return
@@ -196,10 +203,11 @@ def _flush_table(buffer: list[list[str]], out: list[str]) -> None:
         return
     normalized = [row + [""] * (cols - len(row)) for row in buffer]
     header, *rest = normalized
-    out.append("| " + " | ".join(header) + " |")
-    out.append("|" + "|".join(["---"] * cols) + "|")
-    for row in rest:
-        out.append("| " + " | ".join(row) + " |")
+    _append_table([
+        "| " + " | ".join(header) + " |",
+        "|" + "|".join(["---"] * cols) + "|",
+        *("| " + " | ".join(row) + " |" for row in rest),
+    ], out)
     buffer.clear()
 
 
@@ -211,7 +219,7 @@ def convert_to_markdown(blocks: list[Block]) -> str:
     for raw in blocks:
         if isinstance(raw, list):
             _flush_table(table_buf, out)
-            out.extend(raw)
+            _append_table(raw, out)
             continue
 
         if TABLE_SPLIT_RE.search(raw) and not H1_BRACKET_RE.match(raw) and not H2_PREFIX_RE.match(raw):
