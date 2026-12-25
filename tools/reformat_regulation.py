@@ -194,6 +194,33 @@ def unnormalized_chars(text: str) -> list[str]:
     return problems
 
 
+# 저장소는 공개이므로 개인정보가 든 원문은 사람이 확인하기 전에 쓰지 않는다.
+# 도로명 주소는 강내면(대학·부설학교 소재지)이면 기관 주소로 본다.
+_PERSONAL_DATA = {
+    "주민등록번호": re.compile(
+        r"(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\s*[-‐‑‒–—―−－]?\s*[1-8]\d{6}(?!\d)"
+    ),
+    "주소": re.compile(
+        r"[가-힣]\s*(?:산\s*)?\d+(?:\s*-\s*\d+)?\s*번지"
+        r"|(?<![0-9A-Za-z])[0-9A-Za-z]+동\s*\d+\s*호"
+        r"|[가-힣]\d*[동리가]\s+(?:산\s*)?\d+\s*-\s*\d+(?!\d)"
+        r"|(?<![가-힣])(?!강내면\s)[가-힣]+[시군구읍면동리]\s+[가-힣]+\d*(?:로|길)\s*(?:\d+번길\s*)?\d+"
+    ),
+}
+
+
+def personal_data_lines(raw: str) -> list[str]:
+    """Name the line and kind of each possible personal detail, never the value itself."""
+    return [
+        f"{i}행 {kind}"
+        for i, line in enumerate(raw.splitlines(), start=1)
+        # An address can span table cells or the lines stacked in one cell.
+        for text in [re.sub(r"\s*[|/]\s*", " ", line)]
+        for kind, pattern in _PERSONAL_DATA.items()
+        if pattern.search(text)
+    ]
+
+
 def _norm_title(text: str) -> str:
     return re.sub(r"\s+", "", text.removeprefix("# ").removesuffix(" 전문"))
 
@@ -376,9 +403,20 @@ def main() -> None:
     parser.add_argument("--reg-name", required=True, help="규정명 (예: 한국교원대학교 학칙)")
     parser.add_argument("--source-name", help="인덱스의 official_name (목록명과 원문 제목이 다른 경우)")
     parser.add_argument("--out", help="출력 파일 경로 (생략 시 stdout)")
+    parser.add_argument(
+        "--personal-data-confirmed",
+        action="store_true",
+        help="사람이 원문의 개인정보 의심 줄을 확인하고 공개해도 된다고 판단한 경우에만 사용",
+    )
     args = parser.parse_args()
 
     raw_text = Path(args.raw).read_text(encoding="utf-8")
+    found = personal_data_lines(raw_text)
+    if found and not args.personal_data_confirmed:
+        parser.error(
+            f"원문에 개인정보로 보이는 내용이 있어 변환하지 않았습니다: {', '.join(found)}. "
+            "사람이 원문을 확인한 뒤 해당 내용을 빼거나 --personal-data-confirmed 로 다시 실행하세요"
+        )
     try:
         result = reformat(raw_text, args.reg_name, args.source_name)
     except ValueError as exc:

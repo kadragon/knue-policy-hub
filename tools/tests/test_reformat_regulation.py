@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from reformat_regulation import reformat  # noqa: E402
+from reformat_regulation import main, personal_data_lines, reformat  # noqa: E402
 
 NAME = "한국교원대학교 자체행정감사 규정"
 
@@ -226,3 +226,39 @@ def test_index_accepts_the_title_of_the_official_document(file_no, source_title)
     [entry] = [r for r in json.loads(index.read_text(encoding="utf-8"))["regulations"] if r["file_no"] == file_no]
     result = reformat(f"{source_title}\n제1조(목적) 시험\n", entry["name"], entry.get("official_name"))
     assert result.startswith(f"# {entry['name']}\n")
+
+
+# Every value below is invented.
+@pytest.mark.parametrize(("line", "kind"), [
+    ("| 이사 | 홍길동 | 가상시 나라구 다라동 12번지의3 |", "주소"),
+    ("| 이사 | 홍길동 | 가상시 나라구 마바아파트 101동 202호 |", "주소"),
+    ("가상시 나라구 다라로12번길 34", "주소"),
+    ("가상특별시 중구 다라대로 34", "주소"),
+    ("가상시 나라구 다라동 123-4", "주소"),
+    ("| 이사 | 가상시 중구 | 다라대로 34 |", "주소"),
+    ("주민등록번호 990230-1000000", "주민등록번호"),
+    ("주민등록번호 9902301000000", "주민등록번호"),
+])
+def test_source_with_personal_data_is_written_only_after_confirmation(tmp_path, monkeypatch, capsys, line, kind):
+    raw, out = tmp_path / "raw.md", tmp_path / "out.md"
+    raw.write_text(f"{NAME}\n제1조(목적) 시험\n{line}\n", encoding="utf-8")
+    command = ["reformat_regulation.py", "--raw", str(raw), "--reg-name", NAME, "--out", str(out)]
+    monkeypatch.setattr(sys, "argv", command)
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2 and not out.exists()
+    message = capsys.readouterr().err
+    assert f"3행 {kind}" in message and line not in message
+
+    monkeypatch.setattr(sys, "argv", [*command, "--personal-data-confirmed"])
+    main()
+    assert line in out.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("line", [
+    "사무소는 충청북도 청주시 흥덕구 강내면 태성탑연로 250 한국교원대학교에 둔다.",
+    "| 주민등록번호 |  |",
+    "제19조제2항 및 [별지 제1호 서식]에 따른다.",
+])
+def test_institution_address_and_blank_form_are_not_personal_data(line):
+    assert personal_data_lines(line) == []

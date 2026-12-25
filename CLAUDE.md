@@ -40,6 +40,9 @@ uv run --project tools python tools/reformat_regulation.py \
   --raw /tmp/raw_<N>.md --reg-name "<규정명>" --out "<DEST>"
 ```
 
+The converter refuses a source that seems to hold a personal address or resident number. Pass
+`--personal-data-confirmed` only after a person has checked the lines it names.
+
 To process pending GitHub issues from the weekly workflow, use the `/update-regulations` skill.
 
 ## Architecture
