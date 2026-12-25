@@ -108,6 +108,12 @@ def test_renumbered_regulation_without_markdown_stays_a_new_regulation_issue(gh)
     assert closed(gh) == ["7"]
 
 
+def test_report_without_changes_makes_no_gh_call(gh):
+    # The weekly workflow runs this step every week; a gh outage must not stop a quiet one.
+    file_update_issues.file_issues(report_of(), "2026-12-21")
+    assert gh["calls"] == []
+
+
 def test_removal_without_markdown_files_no_deletion_issue(gh):
     report = report_of(removed=[{"name": "규정 B", "file_no": 12, "section": "", "local_path": None}])
     file_update_issues.file_issues(report, "2026-12-21")
