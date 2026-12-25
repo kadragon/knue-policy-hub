@@ -266,6 +266,7 @@ def test_source_with_personal_data_is_written_only_after_confirmation(tmp_path, 
 
 @pytest.mark.parametrize("raw", [
     "시험\n주민등록번호 990230-\n1000000\n",
+    "시험\n주민등록번호 990230-\n1000000. 홍길동\n",
     "시험\n홍길동 가상시 나라구\n다라대로 34\n",
 ])
 def test_personal_data_split_over_two_lines_is_found(raw):

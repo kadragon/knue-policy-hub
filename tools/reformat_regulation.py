@@ -227,7 +227,7 @@ def personal_data_lines(raw: str) -> list[str]:
     found: list[str] = []
     for (i, line), (after, following) in zip(lines, [*lines[1:], (0, "")]):
         # The item number in "연구 활동⏎4. 교육" is not a lot number.
-        joined = f"{line} " + re.sub(r"^\s*\d+\.\s", "", following)
+        joined = f"{line} " + re.sub(r"^\s*\d{1,2}\.\s", "", following)
         for kind, pattern in _PERSONAL_DATA.items():
             if pattern.search(line):
                 found.append(f"{i}행 {kind}")
