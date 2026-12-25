@@ -89,6 +89,8 @@ def test_lost_article_or_chapter_structure_fails(tmp_path, extra, message):
     "제1조제2항을 삭제한다.\n제3조의 목적을 달성한다.\n제2조 삭제에 따른 조치\n",
     "## 제2조 삭제 <개정 2023. 9. 14.>\n\n## 제3조의2(위임)\n\n## 제3조2(소위원회)\n",
     "## 제2조(대상)\n\n제2조(대상) 원문이 제목을 되풀이한다.\n",  # fileNo 875, 934
+    "| 조문 | 과태료 |\n|---|---|\n| 제5조(신고) | 10만원 |\n",
+    "| 제5조(신고) | 1회 | 10만원 |\n|---|---|---|\n",
     "## 부칙\n\n제1조(시행일) 시험\n\n## 별표\n\n| 제9조(신고) | 10만원 |\n|---|---|\n",
 ])
 def test_kept_structure_and_body_sentences_pass(tmp_path, extra):

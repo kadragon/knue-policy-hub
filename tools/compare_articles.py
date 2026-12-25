@@ -77,6 +77,7 @@ def parse_articles(text: str, source: str) -> Version:
     # (number, heading level, lines)
     current: tuple[str, int, list[str]] | None = None
     in_appendix = False
+    has_heading = False
 
     def flush() -> None:
         nonlocal current
@@ -131,9 +132,10 @@ def parse_articles(text: str, source: str) -> Version:
                 flush()
             continue
         flush()
+        has_heading = True
         current = (_normalize_number(match.group(1)), level, [match.group(2)])
     flush()
-    if not articles and not ambiguous:
+    if not has_heading:
         raise ValueError(f"{source}: no body articles found (expects reformatted markdown headings)")
     return Version(source, title, articles, ambiguous)
 

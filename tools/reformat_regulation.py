@@ -113,15 +113,23 @@ def _unwrap_article_tables(lines: list[str]) -> list[str]:
     Some sources put the article number and title in the left cell and the text in the right
     one, and the RAW spacing heuristic can split a padded sentence into such a table. Every
     row must start with a chapter, article, appendix, paragraph or item marker, and at least
-    one with a chapter or article. Any other table is content and stays as it is.
+    one with a chapter or article. Any other table is content and stays as it is, and so is
+    every table in a 별표 or 별지.
     """
     out: list[str] = []
+    in_attachment = False
     i = 0
     while i < len(lines):
         end = i
         while end < len(lines) and lines[end].strip().startswith("|"):
             end += 1
         if end == i:
+            text = lines[i].strip()
+            appendix = _APPENDIX_RE.match(text)
+            if appendix and not _AMENDMENT_REST_RE.search(appendix.group(2).strip()):
+                in_attachment = not appendix.group(1).startswith("부")
+            elif _CHAPTER_RE.match(text) or _ARTICLE_RE.match(text):
+                in_attachment = False
             out.append(lines[i])
             i += 1
             continue
@@ -129,7 +137,8 @@ def _unwrap_article_tables(lines: list[str]) -> list[str]:
         rows = [[cell.strip() for cell in ln.strip()[1:-1].split("|")] for ln in table[:1] + table[2:]]
         texts = [" ".join(cell for cell in row if cell) for row in rows]
         if (
-            all(len(row) == 2 for row in rows)
+            not in_attachment
+            and all(len(row) == 2 for row in rows)
             and any(_CHAPTER_RE.match(t) or _ARTICLE_RE.match(t) for t in texts)
             and all(_LAYOUT_ROW_RE.match(t) or _CHAPTER_RE.match(t) or _ARTICLE_RE.match(t)
                     or _APPENDIX_RE.match(t) for t in texts)
@@ -204,7 +213,7 @@ _PERSONAL_DATA = {
         r"[가-힣]\s*(?:산\s*)?\d+(?:\s*-\s*\d+)?\s*번지"
         r"|(?<![0-9A-Za-z])[0-9A-Za-z]+동\s*\d+\s*호"
         r"|[가-힣]\d*[동리가]\s+(?:산\s*)?\d+\s*-\s*\d+(?!\d)"
-        r"|[가-힣][시군구읍면]\s+[가-힣]+\d*[동리가]\s+(?:산\s*)?\d+"
+        r"|[가-힣][시군구읍면]\s+[가-힣]+\d*[동리가]\s+(?:산\s*)?\d+(?!\d|\.\s)"  # "연구 활동⏎4. " 는 호 번호
         r"|(?<![가-힣])(?!강내면\s+(?:태성탑연로|가로수로))[가-힣]+[시군구읍면동리]\s+[0-9가-힣·]*[가-힣]\d*(?:로|길)\s*(?:\d+번길\s*)?\d+"
     ),
 }
@@ -212,14 +221,17 @@ _PERSONAL_DATA = {
 
 def personal_data_lines(raw: str) -> list[str]:
     """Name the line and kind of each possible personal detail, never the value itself."""
-    return [
-        f"{i}행 {kind}"
-        for i, line in enumerate(raw.splitlines(), start=1)
-        # An address can span table cells or the lines stacked in one cell.
-        for text in [re.sub(r"\s*[|/]\s*", " ", line)]
-        for kind, pattern in _PERSONAL_DATA.items()
-        if pattern.search(text)
-    ]
+    # A value can span table cells, the lines stacked in one cell, or two text lines.
+    lines = [(i, re.sub(r"\s*[|/]\s*", " ", line)) for i, line in enumerate(raw.splitlines(), start=1)
+             if line.strip()]
+    found: list[str] = []
+    for (i, line), (after, following) in zip(lines, [*lines[1:], (0, "")]):
+        for kind, pattern in _PERSONAL_DATA.items():
+            if pattern.search(line):
+                found.append(f"{i}행 {kind}")
+            elif not pattern.search(following) and pattern.search(f"{line} {following}"):
+                found.append(f"{i}~{after}행 {kind}")
+    return found
 
 
 def _norm_title(text: str) -> str:

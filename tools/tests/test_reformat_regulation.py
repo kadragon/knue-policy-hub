@@ -147,6 +147,11 @@ def test_articles_laid_out_in_a_table_get_headings():
 """
 
 
+def test_table_of_articles_in_an_attachment_is_content():
+    table = "| 제5조(신고) | 10만원 |\n|---|---|\n| 제6조(보고) | 20만원 |"
+    assert table in reformat(f"{NAME}\n제1조(목적) 시험\n[별표 1]\n과태료\n\n{table}\n", NAME)
+
+
 def test_sentence_split_into_a_table_is_joined_again():
     # The spacing heuristic makes these from padded prose (fileNo 1605, 1597).
     raw = """| 제2조(변상) ① 소장품을 파손하였을 | 때에는 변상한다. |
@@ -258,10 +263,20 @@ def test_source_with_personal_data_is_written_only_after_confirmation(tmp_path, 
     assert line in out.read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("raw", [
+    "시험\n주민등록번호 990230-\n1000000\n",
+    "시험\n홍길동 가상시 나라구\n다라대로 34\n",
+])
+def test_personal_data_split_over_two_lines_is_found(raw):
+    [found] = personal_data_lines(raw)
+    assert found.startswith("2~3행 ")
+
+
 @pytest.mark.parametrize("line", [
     "사무소는 충청북도 청주시 흥덕구 강내면 태성탑연로 250 한국교원대학교에 둔다.",
     "| 주민등록번호 |  |",
     "제19조제2항 및 [별지 제1호 서식]에 따른다.",
+    "3. 교재연구를 포함하는 연구 활동\n4. 교육과정에 관한 사항",
 ])
 def test_institution_address_and_blank_form_are_not_personal_data(line):
     assert personal_data_lines(line) == []

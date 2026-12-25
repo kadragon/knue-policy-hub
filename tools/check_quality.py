@@ -39,6 +39,8 @@ _STRUCTURE_LINE_RE = re.compile(
     r"^(?P<cell>\|\s*)?(?P<number>제\s*\d+\s*(?:장(?=[\s|])|절(?=[\s|])"
     r"|조(?:\s*의\s*\d+|\d+)?(?=\s*(?:\(|[<〈]\s*삭\s*제|삭\s*제\s*(?:[<〈(]|$)))))"
 )
+# 조문 배치용 표의 첫 행 — 내용 표는 열 제목이나 다른 값으로 시작한다
+_LAYOUT_TABLE_RE = re.compile(r"^\|\s*(?:제\s*\d+\s*[장절조]|[①-⑳]|\d+\.\s)[^|]*\|[^|]*\|$")
 _HEADING_NUMBER_RE = re.compile(r"^(제\s*(\d+)\s*([장조])(?:의\s*\d+|\d+)?)")
 
 # 공식 원문에 없는 조 번호 (원문을 확인하고 추가한다)
@@ -330,14 +332,19 @@ def _structure_problems(text: str, known: set[str]) -> list[tuple[int | None, st
 
     Before the first appendix, every chapter, section and article line must be a heading, and
     chapter and article numbers must run from 1 without a gap. In 부칙 only articles inside a
-    table are reported: stored files keep many of its articles as plain lines.
+    table are reported: stored files keep many of its articles as plain lines. A table counts
+    only when it lays out articles, not when it lists them as content.
     `known` numbers are not reported.
     """
     problems: list[tuple[int | None, str]] = []
     seen: dict[str, set[int]] = {"장": set(), "조": set()}
     region = "본문"
     current = ""  # number of the heading above the line
+    in_table = layout_table = False
     for i, line in enumerate(text.split("\n"), start=1):
+        if line.startswith("|") and not in_table:
+            layout_table = bool(_LAYOUT_TABLE_RE.match(line.strip()))
+        in_table = line.startswith("|")
         if line.startswith("#"):
             head = line.lstrip("#").strip()
             appendix = _APPENDIX_RE.match(head)
@@ -347,7 +354,7 @@ def _structure_problems(text: str, known: set[str]) -> list[tuple[int | None, st
             current = re.sub(r"\s+", "", number.group(1)) if number else ""
         else:
             number = None
-            lost = _STRUCTURE_LINE_RE.match(line.strip())
+            lost = None if in_table and not layout_table else _STRUCTURE_LINE_RE.match(line.strip())
             if lost and (region == "본문" or (region == "부칙" and lost["cell"])):
                 name = re.sub(r"\s+", "", lost["number"])
                 # 원문이 "제4조(대상) 제4조(대상) …" 처럼 제목을 되풀이하면 본문 첫머리에 남는다

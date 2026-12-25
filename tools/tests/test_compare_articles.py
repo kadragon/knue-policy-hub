@@ -174,6 +174,11 @@ def test_deletion_sentence_stays_in_its_article(tmp_path):
     assert _rows(_compare(old, new, tmp_path)) == ["modified"]
 
 
+def test_unformatted_input_with_a_deleted_article_is_rejected():
+    with pytest.raises(ValueError, match="no body articles found"):
+        compare_articles.parse_articles("제1조(목적) 시험\n제2조 삭제\n제3조(정의) 시험\n", "raw.md")
+
+
 def test_malformed_number_is_not_truncated_to_the_article_before_it(tmp_path):
     old = _md("### 제10조(위원회)\n\n같다.\n", "### 제10조2(소위원회)\n\n소위원회 본문.\n")
     new = _md("### 제10조(위원회)\n\n같다.\n", "### 제10조의2(소위원회)\n\n소위원회 본문.\n")
