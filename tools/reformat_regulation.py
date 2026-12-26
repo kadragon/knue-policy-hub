@@ -10,6 +10,7 @@ import argparse
 import re
 import sys
 import unicodedata
+from collections.abc import Iterator
 from pathlib import Path
 
 # 노이즈 패턴 — 조용히 제거
@@ -107,16 +108,16 @@ def _drop_page_headers(lines: list[str], title: str) -> list[str]:
     return out
 
 
-def _unwrap_article_tables(lines: list[str]) -> list[str]:
+def _article_lines(lines: list[str]) -> Iterator[tuple[str, bool]]:
     """Turn a two-column table that only lays out the regulation's own text back into lines.
 
+    The flag marks lines recovered from layout tables.
     Some sources put the article number and title in the left cell and the text in the right
     one, and the RAW spacing heuristic can split a padded sentence into such a table. Every
     row must start with a chapter, article, appendix, paragraph or item marker, and at least
     one with a chapter or article. Any other table is content and stays as it is, and so is
     every table in a 별표 or 별지.
     """
-    out: list[str] = []
     in_attachment = False
     i = 0
     while i < len(lines):
@@ -130,22 +131,22 @@ def _unwrap_article_tables(lines: list[str]) -> list[str]:
                 in_attachment = not appendix.group(1).startswith("부")
             elif _CHAPTER_RE.match(text) or _ARTICLE_RE.match(text):
                 in_attachment = False
-            out.append(lines[i])
+            yield lines[i], False
             i += 1
             continue
         table, i = lines[i:end], end
         rows = [[cell.strip() for cell in ln.strip()[1:-1].split("|")] for ln in table[:1] + table[2:]]
         texts = [" ".join(cell for cell in row if cell) for row in rows]
-        if (
+        layout = (
             not in_attachment
+            and len(table) >= 2 and _TABLE_SEP_RE.match(table[1].strip())
             and all(len(row) == 2 for row in rows)
             and any(_CHAPTER_RE.match(t) or _ARTICLE_RE.match(t) for t in texts)
             and all(_LAYOUT_ROW_RE.match(t) or _CHAPTER_RE.match(t) or _ARTICLE_RE.match(t)
                     or _APPENDIX_RE.match(t) for t in texts)
-        ):
-            table = texts
-        out.extend(table)
-    return out
+        )
+        for line in texts if layout else table:
+            yield line, layout
 
 
 def _table_row_as_history(line: str) -> str | None:
@@ -248,7 +249,7 @@ def reformat(raw: str, reg_name: str, source_name: str | None = None) -> str:
     if _norm_title(source_title) != _norm_title(expected_title):
         raise ValueError(f"Source title mismatch: expected {expected_title!r}, got {source_title!r}")
 
-    lines = _unwrap_article_tables(lines)
+    lines = [line for line, _ in _article_lines(lines)]
 
     # 장(章) 존재 여부에 따라 조문 헤더 레벨 결정
     has_chapters = any(_CHAPTER_RE.match(ln.strip()) for ln in lines)

@@ -151,6 +151,50 @@ def test_unformatted_input_is_rejected():
         compare_articles.parse_articles("제1조(목적) 이 규정은...\n", "raw.md")
 
 
+@pytest.mark.parametrize(("legacy", "number"), [
+    ("제2조2(예시) ① 이전 내용", "제2조2"),
+    ("| 제3조(예시) ① 이전 | 내용 |\n|---|---|\n| ② 다음 | 내용 |", "제3조"),
+    ("| 제3조(예시) | 이전 내용 |\n|---|---|\n| 부 | 칙 |\n시행 문구", "제3조"),
+])
+def test_legacy_article_change(legacy, number):
+    before = "### 제2조(항목)\n본문\n"
+    if "부 | 칙" in legacy:
+        before *= 2  # A duplicated predecessor must not hide this edit.
+    old = _md(before, legacy)
+    new = old.replace("이전", "이후").replace("시행 문구", "다른 시행 문구")
+    [change] = compare_articles.diff_articles(
+        compare_articles.parse_articles(old, "old"), compare_articles.parse_articles(new, "new")
+    )
+    assert (change.kind, change.number) == ("수정", number)
+    assert "시행 문구" not in change.old
+
+
+@pytest.mark.parametrize(("legacy", "formatted"), [
+    ("| 제2장 | 예시 |\n|---|---|\n| 제3조(예시) | 내용 |", "## 제2장 예시\n### 제3조(예시)\n내용"),
+    ("제2조2(예시) ① 내용", "### 제2조2(예시)\n① 내용"),
+    ("| 제3조(예시) ① 첫 | 내용 |\n|---|---|\n| ② 다음 | 내용 |", "### 제3조(예시)\n① 첫 내용\n② 다음 내용"),
+    ("| 제3조(예시) | 내용 |\n|---|---|\n| 부 | 칙 |\n시행 문구", "### 제3조(예시)\n내용\n### 부칙"),
+])
+def test_legacy_article_matches_heading(legacy, formatted, tmp_path):
+    before = "### 제2조(항목)\n본문\n"
+    assert _rows(_compare(_md(before, legacy), _md(before, formatted), tmp_path)) == []
+
+
+def test_pipe_lines_without_a_table_separator_keep_both_lines():
+    lines = "| 제2조(예시) | 하나 |\n| 제3조(예시) | 둘 |"
+    version = compare_articles.parse_articles(_md("### 제1조(항목)", lines), "sample")
+    assert version.articles["제1조"].text.endswith(lines)
+
+
+def test_references_and_content_tables_stay_in_their_article():
+    text = _md("### 제1조(항목)\n제2조(정의)에 따른다.\n제1조(항목) ① 반복\n"
+               "| 조문 | 내용 |\n|---|---|\n| 제2조(정의) | 예시 |\n"
+               "### 부칙\n제1조2(예시) ① 부록")
+    version = compare_articles.parse_articles(text, "sample")
+    assert list(version.articles) == ["제1조"]
+    assert version.articles["제1조"].text.endswith("| 제2조(정의) | 예시 |")
+
+
 def test_deleted_article_without_a_title_is_its_own_article(tmp_path):
     before = "### 제50조(휴학)\n\n휴학한다.\n"
     old = _md(before, "제51조 <삭제>\n", "### 제52조(복학)\n\n복학한다.\n")

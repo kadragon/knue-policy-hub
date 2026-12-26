@@ -19,9 +19,11 @@ from pathlib import Path
 from reformat_regulation import (
     _APPENDIX_RE,
     _ARTICLE_NO,
+    _ARTICLE_RE,
     _CHAPTER_RE,
     _DELETED_ARTICLE_RE,
     _SECTION_RE,
+    _article_lines,
 )
 
 _HEADER_RE = re.compile(r"^#{1,6}\s+(.*?)\s*$")
@@ -94,15 +96,34 @@ def parse_articles(text: str, source: str) -> Version:
         body = [ln for ln in (_normalize_line(x) for x in lines) if ln]
         articles[number] = Article(number, "\n".join(body))
 
-    for raw in text.splitlines():
+    for raw, layout in _article_lines(text.splitlines()):
         header = _HEADER_RE.match(raw)
         if header is None:
-            # Files converted before deleted articles became headings keep them as plain lines.
-            deleted = None if in_appendix else _DELETED_ARTICLE_RE.match(raw.strip())
-            if deleted:
-                level = current[1] if current is not None else 6
+            if in_appendix:
+                continue
+            line = raw.strip()
+            if layout and _APPENDIX_RE.match(line):
                 flush()
-                current = (_normalize_number(deleted.group(1)), level, [deleted.group(2)])
+                in_appendix = True
+                continue
+            if layout and _CHAPTER_RE.match(line):
+                flush()
+                continue
+            # Older files left some articles inside paragraphs or layout tables.
+            # Outside tables require the first paragraph marker to exclude references.
+            article = _ARTICLE_RE.match(line)
+            deleted = _DELETED_ARTICLE_RE.match(line)
+            level = current[1] if current is not None else 6
+            numbered = (
+                article and current is not None and article[3].lstrip().startswith("①")
+                and _normalize_number(article[1]) != current[0]
+            )
+            if article and (layout or numbered):
+                flush()
+                current = (_normalize_number(article[1]), level, [f"({article[2]})", article[3]])
+            elif deleted:
+                flush()
+                current = (_normalize_number(deleted[1]), level, [deleted[2]])
             elif current is not None:
                 current[2].append(raw)
             continue
