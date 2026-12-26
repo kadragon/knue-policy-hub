@@ -171,6 +171,10 @@ def test_legacy_article_change(legacy, number):
 
 @pytest.mark.parametrize(("legacy", "formatted"), [
     ("| 제2장 | 예시 |\n|---|---|\n| 제3조(예시) | 내용 |", "## 제2장 예시\n### 제3조(예시)\n내용"),
+    ("## 제2장 예시\n제3조(가(나)) ① 내용\n#### 세부\n상세",
+     "## 제2장 예시\n### 제3조(가(나))\n① 내용\n#### 세부\n상세"),
+    ("## 제2장 예시\n| 제3조(가(나)) | 내용 |\n|---|---|\n#### 세부\n상세",
+     "## 제2장 예시\n### 제3조(가(나))\n내용\n#### 세부\n상세"),
     ("제2조2(예시) ① 내용", "### 제2조2(예시)\n① 내용"),
     ("| 제3조(예시) ① 첫 | 내용 |\n|---|---|\n| ② 다음 | 내용 |", "### 제3조(예시)\n① 첫 내용\n② 다음 내용"),
     ("| 제3조(예시) | 내용 |\n|---|---|\n| 부 | 칙 |\n시행 문구", "### 제3조(예시)\n내용\n### 부칙"),
@@ -178,6 +182,23 @@ def test_legacy_article_change(legacy, number):
 def test_legacy_article_matches_heading(legacy, formatted, tmp_path):
     before = "### 제2조(항목)\n본문\n"
     assert _rows(_compare(_md(before, legacy), _md(before, formatted), tmp_path)) == []
+
+
+def test_amendment_in_layout_table_does_not_start_appendix():
+    text = _md("### 제1조(항목)", "| 제2조(가) | 내용 |\n|---|---|\n"
+               "| [별표 1] 중 | 문구를 바꾼다. |\n| 제3조(나) | 내용 |", "### 제4조(다)")
+    version = compare_articles.parse_articles(text, "sample")
+    assert list(version.articles) == ["제1조", "제2조", "제3조", "제4조"]
+    assert "[별표 1] 중 문구를 바꾼다." in version.articles["제2조"].text
+
+
+def test_citations_to_headed_articles_preserve_the_whole_table():
+    body = ("제2조(정의) ①에 따른 자\n제5조(예시) ①에 따른 자\n"
+            "| 제1조(가) | 설명 |\n|---|---|\n| 제2조(정의) | 설명 |\n뒤")
+    text = _md("### 제1조(가)", "### 제3조(대비)", body, "### 제2조(정의)")
+    version = compare_articles.parse_articles(text, "sample")
+    assert list(version.articles) == ["제1조", "제3조", "제2조"]
+    assert version.articles["제3조"].text.endswith(body)
 
 
 def test_pipe_lines_without_a_table_separator_keep_both_lines():
