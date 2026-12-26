@@ -107,6 +107,20 @@ def _drop_page_headers(lines: list[str], title: str) -> list[str]:
     return out
 
 
+def _layout_rows(table: list[str]) -> list[str]:
+    """Return the text rows of an article layout table, or no rows for a content table."""
+    rows = [[cell.strip() for cell in ln.strip()[1:-1].split("|")] for ln in table[:1] + table[2:]]
+    texts = [" ".join(cell for cell in row if cell) for row in rows]
+    if (
+        all(len(row) == 2 for row in rows)
+        and any(_CHAPTER_RE.match(t) or _ARTICLE_RE.match(t) for t in texts)
+        and all(_LAYOUT_ROW_RE.match(t) or _CHAPTER_RE.match(t) or _ARTICLE_RE.match(t)
+                or _APPENDIX_RE.match(t) for t in texts)
+    ):
+        return texts
+    return []
+
+
 def _unwrap_article_tables(lines: list[str]) -> list[str]:
     """Turn a two-column table that only lays out the regulation's own text back into lines.
 
@@ -134,16 +148,8 @@ def _unwrap_article_tables(lines: list[str]) -> list[str]:
             i += 1
             continue
         table, i = lines[i:end], end
-        rows = [[cell.strip() for cell in ln.strip()[1:-1].split("|")] for ln in table[:1] + table[2:]]
-        texts = [" ".join(cell for cell in row if cell) for row in rows]
-        if (
-            not in_attachment
-            and all(len(row) == 2 for row in rows)
-            and any(_CHAPTER_RE.match(t) or _ARTICLE_RE.match(t) for t in texts)
-            and all(_LAYOUT_ROW_RE.match(t) or _CHAPTER_RE.match(t) or _ARTICLE_RE.match(t)
-                    or _APPENDIX_RE.match(t) for t in texts)
-        ):
-            table = texts
+        if not in_attachment:
+            table = _layout_rows(table) or table
         out.extend(table)
     return out
 

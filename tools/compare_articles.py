@@ -13,20 +13,25 @@ import argparse
 import html
 import re
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import groupby
 from pathlib import Path
 
 from reformat_regulation import (
+    _AMENDMENT_REST_RE,
     _APPENDIX_RE,
     _ARTICLE_NO,
     _CHAPTER_RE,
     _DELETED_ARTICLE_RE,
     _SECTION_RE,
+    _layout_rows,
 )
 
 _HEADER_RE = re.compile(r"^#{1,6}\s+(.*?)\s*$")
 # "제10조2(소위원회)" is an article of its own, neither 제10조 nor 제10조의2.
 _ARTICLE_HEAD_RE = re.compile(rf"^({_ARTICLE_NO})(?=[\s(<〈]|$)(.*)$")
+_LEGACY_ARTICLE_RE = re.compile(rf"^({_ARTICLE_NO})\s*(\((?:[^()]|\([^()]*\))+\))\s*(.*)$")
 _EXTRA_APPENDIX_RE = re.compile(r"^[\[<]?(?:붙임|별첨)")
 
 ADDED, DELETED, MODIFIED = "추가", "삭제", "수정"
@@ -64,6 +69,19 @@ def _normalize_line(line: str) -> str:
     return re.sub(r"\s+", " ", line).strip()
 
 
+def _comparison_lines(lines: list[str], headed: set[str]) -> Iterator[tuple[str, bool]]:
+    """Keep a table intact if it lists articles already identified by headings."""
+    for table, group in groupby(lines, key=lambda line: line.strip().startswith("|")):
+        block = list(group)
+        rows = []
+        if table and len(block) >= 2 and re.fullmatch(r"\|[:| -]+\|", block[1].strip()):
+            rows = _layout_rows(block)
+            if any(_normalize_number(m[1]) in headed for row in rows if (m := _ARTICLE_HEAD_RE.match(row))):
+                rows = []
+        for line in rows or block:
+            yield line, bool(rows)
+
+
 def parse_articles(text: str, source: str) -> Version:
     """Split one regulation file into its body articles.
 
@@ -94,15 +112,46 @@ def parse_articles(text: str, source: str) -> Version:
         body = [ln for ln in (_normalize_line(x) for x in lines) if ln]
         articles[number] = Article(number, "\n".join(body))
 
-    for raw in text.splitlines():
+    lines = text.splitlines()
+    # A citation can point forward. Reserve body headings before reading legacy text.
+    headed = set()
+    article_level = 3
+    for raw in lines:
+        header = _HEADER_RE.match(raw)
+        if not header:
+            continue
+        if _APPENDIX_RE.match(header[1]) or _EXTRA_APPENDIX_RE.match(header[1]):
+            break
+        match = _ARTICLE_HEAD_RE.match(header[1])
+        if match:
+            headed.add(_normalize_number(match[1]))
+            article_level = len(raw) - len(raw.lstrip("#"))
+
+    for raw, layout in _comparison_lines(lines, headed):
         header = _HEADER_RE.match(raw)
         if header is None:
-            # Files converted before deleted articles became headings keep them as plain lines.
-            deleted = None if in_appendix else _DELETED_ARTICLE_RE.match(raw.strip())
-            if deleted:
-                level = current[1] if current is not None else 6
+            if in_appendix:
+                continue
+            line = raw.strip()
+            appendix = _APPENDIX_RE.match(line) if layout else None
+            if appendix and not _AMENDMENT_REST_RE.search(appendix[2].strip()):
                 flush()
-                current = (_normalize_number(deleted.group(1)), level, [deleted.group(2)])
+                in_appendix = True
+                continue
+            if layout and _CHAPTER_RE.match(line):
+                flush()
+                continue
+            # A plain article needs a separate paragraph marker, not a citation like ①에.
+            article = _LEGACY_ARTICLE_RE.match(line)
+            deleted = _DELETED_ARTICLE_RE.match(line)
+            level = current[1] if current is not None else article_level
+            if (article and _normalize_number(article[1]) not in headed
+                    and (layout or re.match(r"①(?:\s|$)", article[3]))):
+                flush()
+                current = (_normalize_number(article[1]), level, [article[2], article[3]])
+            elif deleted:
+                flush()
+                current = (_normalize_number(deleted[1]), level, [deleted[2]])
             elif current is not None:
                 current[2].append(raw)
             continue
