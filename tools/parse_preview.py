@@ -266,9 +266,9 @@ def parse_preview(file_no: int, headless: bool = True) -> str:
         browser = p.chromium.launch(headless=headless)
         try:
             page = browser.new_page()
-            page.goto(url, wait_until="networkidle", timeout=NAVIGATE_TIMEOUT_MS)
-            page.wait_for_timeout(POST_LOAD_WAIT_MS)
             try:
+                page.goto(url, wait_until="networkidle", timeout=NAVIGATE_TIMEOUT_MS)
+                page.wait_for_timeout(POST_LOAD_WAIT_MS)
                 _wait_for_completion(page)
             except PlaywrightTimeoutError:
                 return _recover_hwp(page, file_no)

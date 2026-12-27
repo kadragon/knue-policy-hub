@@ -283,3 +283,13 @@ def test_table_after_a_list_item_is_separated_by_a_blank_line():
     assert parse_preview.convert_to_markdown([TABLE, "2. 학력", TABLE]) == (
         "\n".join(TABLE) + "\n\n2. 학력\n\n" + "\n".join(TABLE) + "\n"
     )
+
+
+def test_navigation_timeout_uses_verified_hwp(parser_page, hwp_download, monkeypatch):
+    def stalled(self, *args, **kwargs):
+        raise TimeoutError("networkidle timed out")
+
+    monkeypatch.setattr(type(parser_page), "goto", stalled)
+    markdown = parse_preview.parse_preview(1598)
+    assert markdown.endswith("Last article\n")
+    assert hwp_download["urls"] == [parse_preview.DOWNLOAD_URL.format(file_no=1598)]
