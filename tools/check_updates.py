@@ -30,7 +30,7 @@ DEFAULT_REVISION_WORKERS = 4
 REVISION_PARSE_ATTEMPTS = 2
 
 # "2026. 2. 27." 형태의 날짜. 제정/개정 이력, 조문 내 <개정 …>, 부칙 모두에 쓰인다.
-DATE_RE = re.compile(r"(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})\.")
+DATE_RE = re.compile(r"(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})(?:\.|(?=[ \t]*[〉>\])]))")
 
 
 class Changes(NamedTuple):
