@@ -192,6 +192,12 @@ def _check_json_integrity(regulations: list[dict]) -> None:
             err(f"file_no={file_no}: name 누락")
         if file_no is None:
             err(f"name={name!r}: file_no 누락")
+        elif type(file_no) is not int:
+            err(f"name={name!r}: file_no={file_no!r} 은 정수여야 합니다")
+        elif file_no in seen_file_no:
+            err(f"file_no={file_no} 중복: {seen_file_no[file_no]!r} vs {name!r}")
+        else:
+            seen_file_no[file_no] = name
         if not section:
             err(f"name={name!r}: section 비어 있음 (미완성 엔트리)")
         _check_taxonomy(reg, name)
@@ -201,12 +207,6 @@ def _check_json_integrity(regulations: list[dict]) -> None:
             continue
 
         path = ROOT / local_path
-        if isinstance(file_no, int):
-            if file_no in seen_file_no:
-                err(f"file_no={file_no} 중복: {seen_file_no[file_no]!r} vs {name!r}")
-            else:
-                seen_file_no[file_no] = name
-
         if not path.exists():
             err(f"{local_path}: 파일 없음 (JSON 등록됐으나 md 미생성)")
 

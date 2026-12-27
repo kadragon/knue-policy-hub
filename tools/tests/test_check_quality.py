@@ -109,3 +109,34 @@ def test_wrong_body_title_names_its_line_unless_it_is_the_official_name():
     [(line, message)] = check_quality._md_problems(text, NAME)
     assert line == 3 and "본문 규정명 '한국교원대학교 다른 규정'" in message
     assert check_quality._md_problems(text, NAME, "한국교원대학교 다른 규정") == []
+
+
+@pytest.fixture
+def check_index(tmp_path, monkeypatch):
+    index = tmp_path / "regulations.json"
+    changed = tmp_path / "changed.txt"
+    changed.write_text("", encoding="utf-8")
+    monkeypatch.setattr(check_quality, "ROOT", tmp_path)
+    monkeypatch.setattr(check_quality, "REGULATIONS_JSON", index)
+    monkeypatch.setattr(check_quality, "AGENT_PROMPT", tmp_path / "prompt.md")
+    monkeypatch.setattr(sys, "argv", ["check_quality.py", "--files-from", str(changed)])
+    first = {"name": NAME, "section": "제1편", "file_no": 1, "local_path": "a.md",
+             "domain": "학사·교육과정", "audience": ["학부생"]}
+    second = {**first, "name": "다른 규정", "file_no": 2, "local_path": "b.md"}
+    for entry in (first, second):
+        (tmp_path / entry["local_path"]).write_text(BODY.replace(NAME, entry["name"]), encoding="utf-8")
+
+    def run(**overrides):
+        index.write_text(json.dumps({"regulations": [first, {**second, **overrides}]}), encoding="utf-8")
+        check_quality.main()
+
+    return run
+
+
+@pytest.mark.parametrize("number", [1, "1", False, 2.0])
+def test_index_only_pr_rejects_duplicate_or_non_integer_numbers(check_index, number, capsys):
+    check_index()
+    with pytest.raises(SystemExit) as error:
+        check_index(file_no=number)
+    assert error.value.code == 1
+    assert "file_no" in capsys.readouterr().out
