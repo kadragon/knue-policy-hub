@@ -148,3 +148,10 @@ def test_index_only_pr_requires_a_regular_file(check_index, path, capsys):
         check_index(local_path=path)
     assert error.value.code == 1
     assert "파일 없음" in capsys.readouterr().out
+
+
+def test_index_only_pr_cannot_assign_one_document_to_two_entries(check_index, capsys):
+    with pytest.raises(SystemExit) as error:
+        check_index(local_path="a.md")
+    assert error.value.code == 1
+    assert "a.md" in capsys.readouterr().out

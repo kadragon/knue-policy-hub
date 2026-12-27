@@ -181,6 +181,7 @@ def _check_agent_prompt_axes() -> None:
 def _check_json_integrity(regulations: list[dict]) -> None:
     print("\n[1] regulations.json integrity")
     seen_file_no: dict[int, str] = {}
+    seen_paths: dict[Path, str] = {}
 
     for reg in regulations:
         name: str = reg.get("name", "")
@@ -209,6 +210,12 @@ def _check_json_integrity(regulations: list[dict]) -> None:
         path = ROOT / local_path
         if not path.is_file():
             err(f"{local_path}: 파일 없음 (JSON 등록됐으나 md 미생성)")
+            continue
+        resolved = path.resolve()
+        if resolved in seen_paths:
+            err(f"{local_path} 중복: {seen_paths[resolved]!r} vs {name!r}")
+        else:
+            seen_paths[resolved] = name
 
     ok(f"{len(regulations)}개 엔트리 검사 완료")
 
