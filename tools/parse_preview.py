@@ -207,8 +207,7 @@ def _flush_table(buffer: list[list[str]], out: list[str]) -> None:
             out.append(" ".join(row))
         buffer.clear()
         return
-    normalized = [row + [""] * (cols - len(row)) for row in buffer]
-    header, *rest = normalized
+    header, *rest = [[cell.replace("|", r"\|") for cell in row] for row in buffer]
     _append_table([
         "| " + " | ".join(header) + " |",
         "|" + "|".join(["---"] * cols) + "|",
@@ -266,9 +265,9 @@ def parse_preview(file_no: int, headless: bool = True) -> str:
         browser = p.chromium.launch(headless=headless)
         try:
             page = browser.new_page()
-            page.goto(url, wait_until="networkidle", timeout=NAVIGATE_TIMEOUT_MS)
-            page.wait_for_timeout(POST_LOAD_WAIT_MS)
             try:
+                page.goto(url, wait_until="networkidle", timeout=NAVIGATE_TIMEOUT_MS)
+                page.wait_for_timeout(POST_LOAD_WAIT_MS)
                 _wait_for_completion(page)
             except PlaywrightTimeoutError:
                 return _recover_hwp(page, file_no)

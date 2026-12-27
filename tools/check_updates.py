@@ -12,12 +12,16 @@ import json
 import re
 import sys
 from concurrent.futures import ProcessPoolExecutor
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
+from shutil import copymode
+from tempfile import TemporaryDirectory
 from typing import NamedTuple
 
 import httpx
 from bs4 import BeautifulSoup
+
+from reformat_regulation import _table_row_as_history
 
 REPO_ROOT = Path(__file__).parent.parent
 REGULATIONS_PATH = Path(__file__).parent / "regulations.json"
@@ -26,7 +30,7 @@ DEFAULT_REVISION_WORKERS = 4
 REVISION_PARSE_ATTEMPTS = 2
 
 # "2026. 2. 27." 형태의 날짜. 제정/개정 이력, 조문 내 <개정 …>, 부칙 모두에 쓰인다.
-DATE_RE = re.compile(r"(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})\.")
+DATE_RE = re.compile(r"(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})(?:\.|(?=[ \t]*[〉>\])]))")
 
 
 class Changes(NamedTuple):
@@ -52,9 +56,15 @@ def load_regulations() -> dict:
 
 
 def save_regulations(data: dict) -> None:
-    with open(REGULATIONS_PATH, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+    # Publish only a complete, closed file on the same filesystem as the index.
+    index = REGULATIONS_PATH.resolve()
+    with TemporaryDirectory(dir=index.parent) as tmp:
+        candidate = Path(tmp) / index.name
+        with candidate.open("w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        copymode(index, candidate)
+        candidate.replace(index)
 
 
 def fetch_web_regulations(source_url: str) -> dict[int, str]:
@@ -181,12 +191,17 @@ def latest_date(text: str) -> str | None:
     없고 부칙에만 있는 규정이 있어, 헤더만 보면 최신 개정을 놓친다. 문서 전체
     최대 날짜는 그런 조판 차이에 영향받지 않는다.
     """
+    # RAW spacing can split a date across cells. Rejoin only recognized history rows.
+    text = "\n".join(_table_row_as_history(line.strip()) or line for line in text.splitlines())
     best: str | None = None
     for m in DATE_RE.finditer(text):
         year, month, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
-        if not (1980 <= year <= 2100 and 1 <= month <= 12 and 1 <= day <= 31):
+        if not 1980 <= year <= 2100:
             continue
-        iso = f"{year:04d}-{month:02d}-{day:02d}"
+        try:
+            iso = date(year, month, day).isoformat()
+        except ValueError:
+            continue
         if best is None or iso > best:
             best = iso
     return best
@@ -212,10 +227,12 @@ def _revision_of(reg: dict) -> dict:
         errors.append("local_path 미등록")
     else:
         full = REPO_ROOT / path
-        if full.exists():
+        try:
             result["local_date"] = latest_date(full.read_text(encoding="utf-8"))
-        else:
+        except FileNotFoundError:
             errors.append(f"파일 없음: {path}")
+        except (OSError, UnicodeDecodeError) as exc:
+            errors.append(f"파일 읽기 실패: {path} ({type(exc).__name__})")
 
     # 미리보기 페이지는 간헐적으로 networkidle 타임아웃이 난다 — 한 번 재시도한다.
     for attempt in range(REVISION_PARSE_ATTEMPTS):

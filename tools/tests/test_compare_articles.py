@@ -341,3 +341,28 @@ def test_cli_unwritable_out_exits_nonzero(tmp_path, capsys):
     out = tmp_path / "missing-dir" / "diff.html"
     assert compare_articles.main([str(OLD), str(NEW), "--out", str(out)]) == 1
     assert "error:" in capsys.readouterr().err
+
+
+def test_regenerating_nested_article_titles_does_not_create_a_body_change():
+    from reformat_regulation import reformat
+
+    article = "제2조(대상(학생) 및 기간) ① 본문"
+    legacy = _md("## 제1조(목적)\n시험", article)
+    regenerated = reformat(f"규정\n제1조(목적) 시험\n{article}", "규정")
+    assert compare_articles.diff_articles(
+        compare_articles.parse_articles(legacy, "old"),
+        compare_articles.parse_articles(regenerated, "new"),
+    ) == []
+
+
+@pytest.mark.parametrize("marker", ["1)", "가)"])
+def test_list_markers_do_not_complete_an_unbalanced_article_title(marker):
+    from reformat_regulation import reformat
+
+    title = "제2조(위원회(이하 위원회)"
+    body = f"다음 각 호와 같다. {marker} 첫째"
+    legacy = _md("## 제1조(목적)\n시험", f"{title} ① {body}")
+    version = compare_articles.parse_articles(legacy, "old")
+    assert version.articles["제2조"].text == f"(위원회(이하 위원회)\n① {body}"
+    result = reformat(f"규정\n제1조(목적) 시험\n{title} {body}", "규정")
+    assert f"## {title}\n\n{body}" in result

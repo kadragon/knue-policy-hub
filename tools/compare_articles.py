@@ -25,13 +25,13 @@ from reformat_regulation import (
     _CHAPTER_RE,
     _DELETED_ARTICLE_RE,
     _SECTION_RE,
+    _article_parts,
     _layout_rows,
 )
 
 _HEADER_RE = re.compile(r"^#{1,6}\s+(.*?)\s*$")
 # "제10조2(소위원회)" is an article of its own, neither 제10조 nor 제10조의2.
 _ARTICLE_HEAD_RE = re.compile(rf"^({_ARTICLE_NO})(?=[\s(<〈]|$)(.*)$")
-_LEGACY_ARTICLE_RE = re.compile(rf"^({_ARTICLE_NO})\s*(\((?:[^()]|\([^()]*\))+\))\s*(.*)$")
 _EXTRA_APPENDIX_RE = re.compile(r"^[\[<]?(?:붙임|별첨)")
 
 ADDED, DELETED, MODIFIED = "추가", "삭제", "수정"
@@ -74,7 +74,7 @@ def _comparison_lines(lines: list[str], headed: set[str]) -> Iterator[tuple[str,
     for table, group in groupby(lines, key=lambda line: line.strip().startswith("|")):
         block = list(group)
         rows = []
-        if table and len(block) >= 2 and re.fullmatch(r"\|[:| -]+\|", block[1].strip()):
+        if table:
             rows = _layout_rows(block)
             if any(_normalize_number(m[1]) in headed for row in rows if (m := _ARTICLE_HEAD_RE.match(row))):
                 rows = []
@@ -142,13 +142,13 @@ def parse_articles(text: str, source: str) -> Version:
                 flush()
                 continue
             # A plain article needs a separate paragraph marker, not a citation like ①에.
-            article = _LEGACY_ARTICLE_RE.match(line)
+            article = _article_parts(line)
             deleted = _DELETED_ARTICLE_RE.match(line)
             level = current[1] if current is not None else article_level
-            if (article and _normalize_number(article[1]) not in headed
-                    and (layout or re.match(r"①(?:\s|$)", article[3]))):
+            if (article and _normalize_number(article[0]) not in headed
+                    and (layout or re.match(r"①(?:\s|$)", article[2]))):
                 flush()
-                current = (_normalize_number(article[1]), level, [article[2], article[3]])
+                current = (_normalize_number(article[0]), level, [article[1], article[2]])
             elif deleted:
                 flush()
                 current = (_normalize_number(deleted[1]), level, [deleted[2]])

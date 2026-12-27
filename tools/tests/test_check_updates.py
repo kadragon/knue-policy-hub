@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from check_updates import compare  # noqa: E402
+from check_updates import compare, latest_date  # noqa: E402
 
 
 def entry(fno, name):
@@ -35,3 +35,22 @@ def test_title_match_on_an_indexed_file_number_is_not_a_change(capsys):
     assert compare(stored, {1596: "교수회평의회 규정"}) == ([], [], [])
     warning = capsys.readouterr().err
     assert "1595" in warning and "1596" in warning
+
+
+def test_preview_dates_split_into_history_cells_match_the_converted_dates():
+    from parse_preview import convert_to_markdown
+    from reformat_regulation import reformat
+
+    raw = convert_to_markdown([
+        "시험 규정", "제정 2023. 1. 1.",
+        "개정 2024.  2. 29.", "개정 2026. 12.  21.", "제1조(목적) 시험",
+    ])
+    assert latest_date(raw) == latest_date(reformat(raw, "시험 규정")) == "2026-12-21"
+
+
+def test_revision_date_immediately_before_the_closing_bracket():
+    assert latest_date("제정 2020. 1. 1.\n제2조 삭제〈2022. 6. 30〉") == "2022-06-30"
+
+
+def test_impossible_dates_do_not_supersede_the_last_valid_revision():
+    assert latest_date("개정 2024. 2. 29.\n개정 2025. 2. 29.\n개정 2026. 4. 31.") == "2024-02-29"

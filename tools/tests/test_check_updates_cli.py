@@ -167,3 +167,38 @@ def test_revision_targets(cli, monkeypatch, capsys):
     monkeypatch.setattr(check_updates, "check_revisions", check)
     run("--check-revisions")
     assert f"개정일자 대조: {len(expected)}건 검사" in capsys.readouterr().out
+
+
+def test_interrupted_update_keeps_the_previous_index(cli, monkeypatch):
+    path, _, state, run = cli
+    state["web"][101] = state["web"].pop(1)
+    before = path.read_bytes()
+
+    def partial_write(data, stream, **kwargs):
+        stream.write('{"regulations": [')
+        raise OSError("disk full")
+
+    monkeypatch.setattr(json, "dump", partial_write)
+    with pytest.raises(OSError, match="disk full"):
+        run("--update")
+    assert path.read_bytes() == before
+
+
+def test_unreadable_local_copy_does_not_abort_the_revision_batch(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    import parse_preview
+
+    monkeypatch.setattr(check_updates, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(check_updates, "ProcessPoolExecutor", ThreadPoolExecutor)
+    monkeypatch.setattr(parse_preview, "parse_preview", lambda number: "개정 2026. 12. 21.")
+    (tmp_path / "broken.md").write_bytes(b"\xff")
+    (tmp_path / "valid.md").write_text("제정 2024. 2. 29.", encoding="utf-8")
+    records = [{"name": name, "local_path": name, "file_no": number}
+               for number, name in enumerate(["broken.md", "valid.md"], start=1)]
+
+    revised, unknown = check_updates.check_revisions(records, workers=1)
+    assert [r["file_no"] for r in revised] == [2]
+    [failed] = unknown
+    assert failed["file_no"] == 1 and "broken.md" in failed["error"]
+    assert failed["site_date"] == "2026-12-21"

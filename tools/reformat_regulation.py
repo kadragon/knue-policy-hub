@@ -35,7 +35,7 @@ _SECTION_RE = re.compile(r"^(제\d+절)\s+(.+)$")
 _ARTICLE_NO = r"제\d+조(?:의\s*\d+|\d+)?"
 
 # 조(條): 번호 뒤의 (제목) — "제7조 (수학의 허가)" 처럼 사이를 띄우기도 한다
-_ARTICLE_RE = re.compile(rf"^({_ARTICLE_NO})\s*\(([^)]+)\)(.*)")
+_ARTICLE_RE = re.compile(rf"^({_ARTICLE_NO})\s*(\([^)]+\))(.*)$")
 
 # 제목 없이 삭제된 조: "제51조 <삭제> <2008. 3. 1.>", "제9조 삭제<2019. 8. 29.>".
 # 뒤에 괄호 표기만 올 수 있다 — "제5조제1항제4호를 삭제한다." 는 본문이다.
@@ -68,6 +68,29 @@ _TABLE_SEP_RE = re.compile(r"^\|[-| ]+\|$")
 
 # 국가법령정보센터 문서가 쪽마다 반복하는 머리말 표의 행
 _PAGE_HEADER_RE = re.compile(r"^\|\s*법제처\s*\|\s*-\s*\d+\s*/\s*\d+\s*-\s*\|\s*국가법령정보센터\s*\|$")
+
+
+def _article_parts(line: str) -> tuple[str, str, str] | None:
+    """Split at the outer closing parenthesis, keeping the old boundary for incomplete titles."""
+    match = _ARTICLE_RE.match(line)
+    if not match:
+        return None
+    number, title, body = match.groups()
+    depth = title.count("(") - 1
+    if depth:
+        for end, char in enumerate(body, 1):
+            if "①" <= char <= "⑳":
+                break
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if not depth:
+                    # A list marker can supply a missing title delimiter far into the body.
+                    if re.search(r"(?:^|\s)(?:\d+|[가나다라마바사아자차카타파하])\)$", body[:end]):
+                        break
+                    return number, title + body[:end], body[end:].strip()
+    return number, title, body.strip()
 
 
 def _is_noise(line: str) -> bool:
@@ -109,6 +132,10 @@ def _drop_page_headers(lines: list[str], title: str) -> list[str]:
 
 def _layout_rows(table: list[str]) -> list[str]:
     """Return the text rows of an article layout table, or no rows for a content table."""
+    if len(table) < 2 or not re.fullmatch(r"\|(?: *:?-+:? *\|){2}", table[1].strip()):
+        return []
+    if any(not line.rstrip().endswith("|") for line in table):
+        return []
     rows = [[cell.strip() for cell in ln.strip()[1:-1].split("|")] for ln in table[:1] + table[2:]]
     texts = [" ".join(cell for cell in row if cell) for row in rows]
     if (
@@ -226,11 +253,14 @@ _PERSONAL_DATA = {
 }
 
 
+def _flatten_separators(line: str) -> str:
+    return re.sub(r"\s*[|/]\s*", " ", line.replace(r"\|", "|"))
+
+
 def personal_data_lines(raw: str) -> list[str]:
     """Name the line and kind of each possible personal detail, never the value itself."""
     # A value can span table cells, the lines stacked in one cell, or two text lines.
-    lines = [(i, re.sub(r"\s*[|/]\s*", " ", line)) for i, line in enumerate(raw.splitlines(), start=1)
-             if line.strip()]
+    lines = [(i, _flatten_separators(line)) for i, line in enumerate(raw.splitlines(), start=1) if line.strip()]
     found: list[str] = []
     for (i, line), (after, following) in zip(lines, [*lines[1:], (0, "")]):
         for kind, pattern in _PERSONAL_DATA.items():
@@ -349,13 +379,11 @@ def reformat(raw: str, reg_name: str, source_name: str | None = None) -> str:
             continue
 
         # 조(條)
-        m = _ARTICLE_RE.match(ln)
-        if m:
-            art_id = m.group(1)
-            art_title = m.group(2)
-            art_body = m.group(3).strip()
+        article = _article_parts(ln)
+        if article:
+            art_id, art_title, art_body = article
             _push_blank(out)
-            out.append(f"{art_level} {art_id}({art_title})")
+            out.append(f"{art_level} {art_id}{art_title}")
             if art_body:
                 out.append("")
                 out.append(art_body)

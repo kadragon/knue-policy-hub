@@ -286,3 +286,23 @@ def test_personal_data_split_over_two_lines_is_found(raw):
 ])
 def test_institution_address_and_blank_form_are_not_personal_data(line):
     assert personal_data_lines(line) == []
+
+
+@pytest.mark.parametrize("second", ["| 제3조(범위) | 둘 |", "|  |  |", "|---|---|\n| 제3조(범위) | 둘"])
+def test_pipe_lines_without_a_separator_are_not_unwrapped(second):
+    lines = f"| 제2조(예시) | 하나 |\n{second}"
+    assert lines in reformat(f"{NAME}\n제1조(목적) 시험\n{lines}\n", NAME)
+
+
+def test_nested_and_unbalanced_titles_keep_their_article_numbers():
+    raw = f"{NAME}\n제1조(목적) 시험\n제2조(위원회(이하 위원회) 구성한다\n제3조(가(나(다))) 본문"
+    result = reformat(raw, NAME)
+    assert "## 제2조(위원회(이하 위원회)\n\n구성한다" in result
+    assert "## 제3조(가(나(다)))\n\n본문" in result
+
+
+def test_raw_cell_boundaries_are_consistent_across_table_formats():
+    from reformat_regulation import _flatten_separators
+
+    for row in ("가 | 나", "가 / 나", r"가\|나"):
+        assert _flatten_separators(row) == "가 나"
