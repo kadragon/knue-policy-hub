@@ -227,10 +227,12 @@ def _revision_of(reg: dict) -> dict:
         errors.append("local_path 미등록")
     else:
         full = REPO_ROOT / path
-        if full.exists():
+        try:
             result["local_date"] = latest_date(full.read_text(encoding="utf-8"))
-        else:
+        except FileNotFoundError:
             errors.append(f"파일 없음: {path}")
+        except (OSError, UnicodeDecodeError) as exc:
+            errors.append(f"파일 읽기 실패: {path} ({type(exc).__name__})")
 
     # 미리보기 페이지는 간헐적으로 networkidle 타임아웃이 난다 — 한 번 재시도한다.
     for attempt in range(REVISION_PARSE_ATTEMPTS):
