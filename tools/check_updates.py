@@ -95,8 +95,8 @@ def fetch_web_regulations(source_url: str) -> dict[int, str]:
     return results
 
 
-def duplicate_titles(web: dict[int, str]) -> dict[str, list[int]]:
-    """Group file numbers that share a website title.
+def duplicate_titles(web: dict[int, str], stored: list[dict]) -> dict[str, list[int]]:
+    """Group website numbers whose titles cannot identify a unique match.
 
     웹 목록의 `title` 속성이 앞 항목 이름으로 잘못 붙는 사례가 있다(예: fileNo
     1596 은 실제로는 「교수회 규정」이지만 title 은 「교수회평의회 규정」).
@@ -107,14 +107,19 @@ def duplicate_titles(web: dict[int, str]) -> dict[str, list[int]]:
     for fno, name in web.items():
         by_name[name].append(fno)
 
-    return {n: sorted(f) for n, f in by_name.items() if len(f) > 1}
+    # Two missing entries can compete for a single new number. Keep that number
+    # in the report too so close_outdated() knows it is still listed.
+    missing = collections.Counter(r["name"] for r in stored if r["file_no"] not in web)
+    indexed = {r["file_no"] for r in stored}
+    return {name: sorted(numbers) for name, numbers in by_name.items()
+            if len(numbers) > 1 or (missing[name] > 1 and numbers[0] not in indexed)}
 
 
 def warn_duplicate_titles(dups: dict[str, list[int]]) -> None:
     for name, fnos in sorted(dups.items()):
         print(
             f"경고: '{name}' 이 fileNo {fnos} 로 중복 노출됨 — "
-            "웹 목록 title 오류 가능. parse_preview.py 로 실제 규정명 확인 필요.",
+            "웹 목록 또는 인덱스에 같은 이름이 있습니다. parse_preview.py 로 실제 규정명 확인 필요.",
             file=sys.stderr,
         )
 
@@ -132,7 +137,7 @@ def compare(stored: list[dict], web: dict[int, str]) -> Changes:
 
     # 이름 기준으로 변경 감지: 저장된 이름이 새 fileNo에 매핑되었는지 확인
     web_by_name: dict[str, int] = {name: fno for fno, name in web.items()}
-    ambiguous_names = duplicate_titles(web)
+    ambiguous_names = duplicate_titles(web, stored)
     changed: list[dict] = []
     actually_new: list[dict] = []
     actually_removed: list[dict] = []
@@ -282,7 +287,7 @@ def print_revision_report(revised: list[dict], unknown: list[dict], total: int) 
             print(f"  {r['name']} (fileNo={r['file_no']})")
             print(f"    로컬 {r['local_date']} → 사이트 {r['site_date']}")
         print()
-    else:
+    elif not unknown:
         print("본문 개정 없음")
         print()
 
@@ -412,7 +417,7 @@ def main() -> None:
         )
         sys.exit(1)
 
-    duplicates = duplicate_titles(web)
+    duplicates = duplicate_titles(web, stored)
     warn_duplicate_titles(duplicates)
     changes = compare(stored, web)
 

@@ -25,7 +25,7 @@ ERRORS: list[str] = []
 # 본문에 남은 "규정 정식명" 줄. parse_preview.py 가 넘긴 원문 제목이
 # regulations.json 의 이름과 다르면 엉뚱한 fileNo 를 파싱했다는 신호다.
 _TITLE_LINE_RE = re.compile(
-    r"^(한국교원대학교\s*\S.*?(?:규정|규칙|학칙|정관|행동강령|권리장전|설치령))$"
+    r"^(한국교원대학교\s*\S.*?(?:규정|규칙|학칙|시행세칙|정관|행동강령|권리장전|설치령))$"
 )
 
 
@@ -181,6 +181,7 @@ def _check_agent_prompt_axes() -> None:
 def _check_json_integrity(regulations: list[dict]) -> None:
     print("\n[1] regulations.json integrity")
     seen_file_no: dict[int, str] = {}
+    seen_paths: dict[Path, str] = {}
 
     for reg in regulations:
         name: str = reg.get("name", "")
@@ -192,6 +193,12 @@ def _check_json_integrity(regulations: list[dict]) -> None:
             err(f"file_no={file_no}: name 누락")
         if file_no is None:
             err(f"name={name!r}: file_no 누락")
+        elif type(file_no) is not int:
+            err(f"name={name!r}: file_no={file_no!r} 은 정수여야 합니다")
+        elif file_no in seen_file_no:
+            err(f"file_no={file_no} 중복: {seen_file_no[file_no]!r} vs {name!r}")
+        else:
+            seen_file_no[file_no] = name
         if not section:
             err(f"name={name!r}: section 비어 있음 (미완성 엔트리)")
         _check_taxonomy(reg, name)
@@ -201,14 +208,14 @@ def _check_json_integrity(regulations: list[dict]) -> None:
             continue
 
         path = ROOT / local_path
-        if isinstance(file_no, int):
-            if file_no in seen_file_no:
-                err(f"file_no={file_no} 중복: {seen_file_no[file_no]!r} vs {name!r}")
-            else:
-                seen_file_no[file_no] = name
-
-        if not path.exists():
+        if not path.is_file():
             err(f"{local_path}: 파일 없음 (JSON 등록됐으나 md 미생성)")
+            continue
+        resolved = path.resolve()
+        if resolved in seen_paths:
+            err(f"{local_path} 중복: {seen_paths[resolved]!r} vs {name!r}")
+        else:
+            seen_paths[resolved] = name
 
     ok(f"{len(regulations)}개 엔트리 검사 완료")
 
@@ -248,7 +255,7 @@ def _check_all_markdown(regulations: list[dict], root: Path) -> None:
         if not reg.get("local_path"):
             continue
         path = root / reg["local_path"]
-        if not path.exists():
+        if not path.is_file():
             continue
         if _check_md_file(path, reg["name"], root, reg.get("official_name")):
             fail_count += 1
@@ -269,7 +276,7 @@ def _check_pr_files(
     print(f"\n[PR] {len(md_files)}개 파일 검사")
     fail_count = 0
     for path in md_files:
-        if not path.exists():
+        if not path.is_file():
             continue  # deleted file — skip
         if path not in path_to_name:
             err(f"{path.relative_to(root)}: regulations.json 미등록")

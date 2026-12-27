@@ -67,9 +67,10 @@ def test_spaced_branch_number_matches_compact_one(tmp_path):
     assert _rows(_compare(old, new, tmp_path)) == []
 
 
-def test_renumbered_article_is_delete_plus_add(tmp_path):
+@pytest.mark.parametrize("number", [6, 10])
+def test_renumbered_article_is_delete_plus_add(tmp_path, number):
     old = _md("### 제5조(위임)\n\n총장이 정한다.\n")
-    new = _md("### 제6조(위임)\n\n총장이 정한다.\n")
+    new = _md(f"### 제{number}조(위임)\n\n총장이 정한다.\n")
     assert _rows(_compare(old, new, tmp_path)) == ["deleted", "added"]
 
 
@@ -378,3 +379,11 @@ def test_nested_title_ending_in_attachment_number(reference):
 
     legacy = _md("## 제1조(목적)\n시험", f"제2조{title} ① 본문")
     assert compare_articles.parse_articles(legacy, "old").articles["제2조"].text == f"{title}\n① 본문"
+
+
+def test_identical_articles_in_different_regulations_warn_the_reader(tmp_path):
+    old = _md("### 제1조(목적)\n\n같은 내용이다.\n")
+    new = old.replace("# 규정", "# 다른 규정")
+    page = _compare(old, new, tmp_path)
+    assert "두 파일의 규정명이 다릅니다" in page
+    assert "규정 / 다른 규정" in page

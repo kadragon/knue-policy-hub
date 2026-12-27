@@ -104,8 +104,63 @@ def test_known_losses_are_excused_only_for_stored_files(tmp_path, monkeypatch):
     assert check_quality._check_md_file(tmp_path / "규정.md", NAME, tmp_path, candidate=True)
 
 
-def test_wrong_body_title_names_its_line_unless_it_is_the_official_name():
-    text = BODY.replace("---", "한국교원대학교 다른 규정")
+@pytest.mark.parametrize("title", ["한국교원대학교 다른 규정", f"{NAME} 시행세칙"])
+def test_wrong_body_title_names_its_line_unless_it_is_the_official_name(title):
+    text = BODY.replace("---", title)
     [(line, message)] = check_quality._md_problems(text, NAME)
-    assert line == 3 and "본문 규정명 '한국교원대학교 다른 규정'" in message
-    assert check_quality._md_problems(text, NAME, "한국교원대학교 다른 규정") == []
+    assert line == 3 and f"본문 규정명 '{title}'" in message
+    assert check_quality._md_problems(text, NAME, title) == []
+
+
+@pytest.fixture
+def check_index(tmp_path, monkeypatch):
+    index = tmp_path / "regulations.json"
+    changed = tmp_path / "changed.txt"
+    changed.write_text("", encoding="utf-8")
+    monkeypatch.setattr(check_quality, "ROOT", tmp_path)
+    monkeypatch.setattr(check_quality, "REGULATIONS_JSON", index)
+    monkeypatch.setattr(check_quality, "AGENT_PROMPT", tmp_path / "prompt.md")
+    monkeypatch.setattr(sys, "argv", ["check_quality.py", "--files-from", str(changed)])
+    first = {"name": NAME, "section": "제1편", "file_no": 1, "local_path": "a.md",
+             "domain": "학사·교육과정", "audience": ["학부생"]}
+    second = {**first, "name": "다른 규정", "file_no": 2, "local_path": "b.md"}
+    for entry in (first, second):
+        (tmp_path / entry["local_path"]).write_text(BODY.replace(NAME, entry["name"]), encoding="utf-8")
+
+    def run(**overrides):
+        index.write_text(json.dumps({"regulations": [first, {**second, **overrides}]}), encoding="utf-8")
+        check_quality.main()
+
+    return run
+
+
+@pytest.mark.parametrize("number", [1, "1", False, 2.0])
+def test_index_only_pr_rejects_duplicate_or_non_integer_numbers(check_index, number, capsys):
+    check_index()
+    with pytest.raises(SystemExit) as error:
+        check_index(file_no=number)
+    assert error.value.code == 1
+    assert "file_no" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("path", ["missing.md", "."])
+def test_index_only_pr_requires_a_regular_file(check_index, path, capsys):
+    with pytest.raises(SystemExit) as error:
+        check_index(local_path=path)
+    assert error.value.code == 1
+    assert "파일 없음" in capsys.readouterr().out
+
+
+def test_index_only_pr_cannot_assign_one_document_to_two_entries(check_index, capsys):
+    with pytest.raises(SystemExit) as error:
+        check_index(local_path="a.md")
+    assert error.value.code == 1
+    assert "a.md" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("field,value", [("domain", "기타"), ("audience", [])])
+def test_index_only_pr_still_checks_taxonomy(check_index, field, value, capsys):
+    with pytest.raises(SystemExit) as error:
+        check_index(**{field: value})
+    assert error.value.code == 1
+    assert field in capsys.readouterr().out
