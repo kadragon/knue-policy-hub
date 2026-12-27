@@ -50,3 +50,7 @@ def test_preview_dates_split_into_history_cells_match_the_converted_dates():
 
 def test_revision_date_immediately_before_the_closing_bracket():
     assert latest_date("제정 2020. 1. 1.\n제2조 삭제〈2022. 6. 30〉") == "2022-06-30"
+
+
+def test_impossible_dates_do_not_supersede_the_last_valid_revision():
+    assert latest_date("개정 2024. 2. 29.\n개정 2025. 2. 29.\n개정 2026. 4. 31.") == "2024-02-29"

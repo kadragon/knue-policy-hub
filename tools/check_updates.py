@@ -12,7 +12,7 @@ import json
 import re
 import sys
 from concurrent.futures import ProcessPoolExecutor
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from shutil import copymode
 from tempfile import TemporaryDirectory
@@ -196,9 +196,12 @@ def latest_date(text: str) -> str | None:
     best: str | None = None
     for m in DATE_RE.finditer(text):
         year, month, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
-        if not (1980 <= year <= 2100 and 1 <= month <= 12 and 1 <= day <= 31):
+        if not 1980 <= year <= 2100:
             continue
-        iso = f"{year:04d}-{month:02d}-{day:02d}"
+        try:
+            iso = date(year, month, day).isoformat()
+        except ValueError:
+            continue
         if best is None or iso > best:
             best = iso
     return best
