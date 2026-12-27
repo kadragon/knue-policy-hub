@@ -166,7 +166,9 @@ def test_revision_targets(cli, monkeypatch, capsys):
 
     monkeypatch.setattr(check_updates, "check_revisions", check)
     run("--check-revisions")
-    assert f"개정일자 대조: {len(expected)}건 검사" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert f"개정일자 대조: {len(expected)}건 검사" in output
+    assert "본문 개정 없음" in output
 
 
 def test_interrupted_update_keeps_the_previous_index(cli, monkeypatch):
@@ -219,3 +221,17 @@ def test_one_web_number_cannot_replace_two_missing_records(cli, capsys):
     assert report["duplicate_titles"] == {"규정 1": [101]}
     assert "규정 1" in captured.err and "101" in captured.err
     assert path.read_bytes() == before
+
+
+def test_failed_previews_do_not_produce_an_all_clear(cli, monkeypatch, capsys):
+    _, _, _, run = cli
+
+    def unavailable(rows, workers):
+        return [], [{**row, "local_date": "2026-01-01", "site_date": None, "error": "timeout"}
+                    for row in rows]
+
+    monkeypatch.setattr(check_updates, "check_revisions", unavailable)
+    run("--check-revisions")
+    output = capsys.readouterr().out
+    assert "판정 불가" in output and "timeout" in output
+    assert "본문 개정 없음" not in output

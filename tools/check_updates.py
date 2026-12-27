@@ -287,7 +287,7 @@ def print_revision_report(revised: list[dict], unknown: list[dict], total: int) 
             print(f"  {r['name']} (fileNo={r['file_no']})")
             print(f"    로컬 {r['local_date']} → 사이트 {r['site_date']}")
         print()
-    else:
+    elif not unknown:
         print("본문 개정 없음")
         print()
 
