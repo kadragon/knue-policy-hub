@@ -26,7 +26,7 @@ jobs:
         run: uv run --project tools --with ruff ruff check tools/ --select E,F,W --ignore E501
 
       - name: Install chromium for parser tests
-        run: uv run --project tools playwright install chromium
+        run: uv run --project tools playwright install --only-shell chromium
 
       - name: Python and parser tests
         run: uv run --project tools --with pytest pytest tools/tests -q
