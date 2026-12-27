@@ -22,10 +22,10 @@ from reformat_regulation import (
     _AMENDMENT_REST_RE,
     _APPENDIX_RE,
     _ARTICLE_NO,
-    _ARTICLE_RE,
     _CHAPTER_RE,
     _DELETED_ARTICLE_RE,
     _SECTION_RE,
+    _article_parts,
     _layout_rows,
 )
 
@@ -142,13 +142,13 @@ def parse_articles(text: str, source: str) -> Version:
                 flush()
                 continue
             # A plain article needs a separate paragraph marker, not a citation like ①에.
-            article = _ARTICLE_RE.match(line)
+            article = _article_parts(line)
             deleted = _DELETED_ARTICLE_RE.match(line)
             level = current[1] if current is not None else article_level
-            if (article and _normalize_number(article[1]) not in headed
-                    and (layout or re.match(r"①(?:\s|$)", article[3]))):
+            if (article and _normalize_number(article[0]) not in headed
+                    and (layout or re.match(r"①(?:\s|$)", article[2]))):
                 flush()
-                current = (_normalize_number(article[1]), level, [article[2], article[3]])
+                current = (_normalize_number(article[0]), level, [article[1], article[2]])
             elif deleted:
                 flush()
                 current = (_normalize_number(deleted[1]), level, [deleted[2]])
