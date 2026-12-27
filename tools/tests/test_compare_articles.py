@@ -399,3 +399,12 @@ def test_multiple_attachments_keep_legacy_edits_under_their_own_number():
         compare_articles.parse_articles(updated, "new"),
     )
     assert change.number == "제2조"
+
+
+def test_literal_pipe_does_not_merge_a_layout_table_into_the_previous_article():
+    old = _md("## 제1조(목적)\n시험", "| 제2조(선택) | A\\|B |\n|---|---|\n| 제3조(범위) | 내용 |")
+    new = _md("## 제1조(목적)\n시험", "## 제2조(선택)\nA|B\n## 제3조(범위)\n내용")
+    assert compare_articles.diff_articles(
+        compare_articles.parse_articles(old, "old"),
+        compare_articles.parse_articles(new, "new"),
+    ) == []

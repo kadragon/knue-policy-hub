@@ -288,7 +288,9 @@ def test_institution_address_and_blank_form_are_not_personal_data(line):
     assert personal_data_lines(line) == []
 
 
-@pytest.mark.parametrize("second", ["| 제3조(범위) | 둘 |", "|  |  |", "|---|---|\n| 제3조(범위) | 둘"])
+@pytest.mark.parametrize("second", [
+    "| 제3조(범위) | 둘 |", "|  |  |", "|---|---|\n| 제3조(범위) | 둘", "|---|---|\n| 제3조(범위) | 둘\\|",
+])
 def test_pipe_lines_without_a_separator_are_not_unwrapped(second):
     lines = f"| 제2조(예시) | 하나 |\n{second}"
     assert lines in reformat(f"{NAME}\n제1조(목적) 시험\n{lines}\n", NAME)
@@ -313,3 +315,15 @@ def test_punctuation_before_list_marker_keeps_body_intact(body):
     title = "제2조(위원회(이하 위원회)"
     result = reformat(f"{NAME}\n제1조(목적) 시험\n{title} {body}", NAME)
     assert f"## {title}\n\n{body}" in result
+
+
+def test_literal_pipe_survives_preview_table_conversion():
+    from parse_preview import convert_to_markdown
+
+    raw = convert_to_markdown([
+        NAME, "개정 2024. 1. 1.  A|B", "개정 2025. 1. 1.  C|D", "",
+        "제1조(목적)  A|B", "제2조(범위)  C|D",
+    ])
+    result = reformat(raw, NAME)
+    assert "## 제1조(목적)\n\nA|B\n\n## 제2조(범위)\n\nC|D" in result
+    assert "개정 2024. 1. 1. A|B  \n개정 2025. 1. 1. C|D" in result
