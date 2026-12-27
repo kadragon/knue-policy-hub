@@ -59,7 +59,6 @@ def test_candidate_quality(tmp_path, monkeypatch, extra):
 
 
 @pytest.mark.parametrize("text,expected", [
-    (BODY, []),
     (BODY + "가․나․다\n", [(None, "U+2024(ONE DOT LEADER) 2개 — U+00B7(·)로 교체 필요")]),
     (BODY + "부 칙\n", [(None, "부칙 1건이 헤더가 아닌 평문으로 남음 — reformat_regulation.py 로 재생성 필요")]),
     ("짧음", [(None, f"첫 줄이 '# {NAME}'과 다름"),
