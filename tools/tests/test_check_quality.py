@@ -104,11 +104,12 @@ def test_known_losses_are_excused_only_for_stored_files(tmp_path, monkeypatch):
     assert check_quality._check_md_file(tmp_path / "규정.md", NAME, tmp_path, candidate=True)
 
 
-def test_wrong_body_title_names_its_line_unless_it_is_the_official_name():
-    text = BODY.replace("---", "한국교원대학교 다른 규정")
+@pytest.mark.parametrize("title", ["한국교원대학교 다른 규정", f"{NAME} 시행세칙"])
+def test_wrong_body_title_names_its_line_unless_it_is_the_official_name(title):
+    text = BODY.replace("---", title)
     [(line, message)] = check_quality._md_problems(text, NAME)
-    assert line == 3 and "본문 규정명 '한국교원대학교 다른 규정'" in message
-    assert check_quality._md_problems(text, NAME, "한국교원대학교 다른 규정") == []
+    assert line == 3 and f"본문 규정명 '{title}'" in message
+    assert check_quality._md_problems(text, NAME, title) == []
 
 
 @pytest.fixture

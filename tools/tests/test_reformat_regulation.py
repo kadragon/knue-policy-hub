@@ -20,7 +20,7 @@ def test_title_spacing_keeps_history_and_discards_repeated_title():
     assert "## 제1조(목적)" in result
 
 
-@pytest.mark.parametrize("title", ["다른 규정", "", "제1조(목적) 시험"])
+@pytest.mark.parametrize("title", ["다른 규정", f"{NAME} 시행세칙", "", "제1조(목적) 시험"])
 def test_wrong_or_missing_source_title_fails(title):
     with pytest.raises(ValueError, match="Source title mismatch"):
         reformat(title, NAME)
