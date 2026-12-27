@@ -79,11 +79,16 @@ def _article_parts(line: str) -> tuple[str, str, str] | None:
     depth = title.count("(") - 1
     if depth:
         for end, char in enumerate(body, 1):
+            if "①" <= char <= "⑳":
+                break
             if char == "(":
                 depth += 1
             elif char == ")":
                 depth -= 1
                 if not depth:
+                    # A list marker can supply a missing title delimiter far into the body.
+                    if re.search(r"(?:^|\s)(?:\d+|[가나다라마바사아자차카타파하])\)$", body[:end]):
+                        break
                     return number, title + body[:end], body[end:].strip()
     return number, title, body.strip()
 
