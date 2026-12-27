@@ -42,7 +42,8 @@ _LIST_MARKER_END_RE = re.compile(r"(?:^|\s|(?<!\d)[.:;!?。：])(?:\d+|[가나�
 
 # A numbered reference directly continuing the inner title owns its closing parenthesis.
 _TITLE_REFERENCE_RE = re.compile(
-    r"\s*(?:(?:및|또는)\s+|[,·]\s*)?(?:별표|별지)\s*\d+(?:\s*[·,~-]\s*\d+)*\)"
+    r"\s*(?:(?:및|또는)\s+|[,·]\s*)?(?:별표|별지)\s*\d+"
+    r"(?:\s*(?:[·,~-]|및|또는)\s*(?:(?:별표|별지)\s*)?\d+)*\)"
 )
 
 # 제목 없이 삭제된 조: "제51조 <삭제> <2008. 3. 1.>", "제9조 삭제<2019. 8. 29.>".
