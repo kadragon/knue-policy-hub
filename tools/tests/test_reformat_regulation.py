@@ -299,3 +299,10 @@ def test_nested_and_unbalanced_titles_keep_their_article_numbers():
     result = reformat(raw, NAME)
     assert "## 제2조(위원회(이하 위원회)\n\n구성한다" in result
     assert "## 제3조(가(나(다)))\n\n본문" in result
+
+
+def test_raw_cell_boundaries_are_consistent_across_table_formats():
+    from reformat_regulation import _flatten_separators
+
+    for row in ("가 | 나", "가 / 나", r"가\|나"):
+        assert _flatten_separators(row) == "가 나"

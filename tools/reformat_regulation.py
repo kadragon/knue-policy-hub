@@ -248,11 +248,14 @@ _PERSONAL_DATA = {
 }
 
 
+def _flatten_separators(line: str) -> str:
+    return re.sub(r"\s*[|/]\s*", " ", line.replace(r"\|", "|"))
+
+
 def personal_data_lines(raw: str) -> list[str]:
     """Name the line and kind of each possible personal detail, never the value itself."""
     # A value can span table cells, the lines stacked in one cell, or two text lines.
-    lines = [(i, re.sub(r"\s*[|/]\s*", " ", line)) for i, line in enumerate(raw.splitlines(), start=1)
-             if line.strip()]
+    lines = [(i, _flatten_separators(line)) for i, line in enumerate(raw.splitlines(), start=1) if line.strip()]
     found: list[str] = []
     for (i, line), (after, following) in zip(lines, [*lines[1:], (0, "")]):
         for kind, pattern in _PERSONAL_DATA.items():
