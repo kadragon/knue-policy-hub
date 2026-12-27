@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import check_updates  # noqa: E402
 import file_update_issues  # noqa: E402
 
 REPORT = {
@@ -104,6 +105,48 @@ def index_of(*file_nos):
 
 def closed(gh):
     return [c[3] for c in commands(gh, "close")]
+
+
+def test_weekly_same_title_conflict_is_reported_once(gh, tmp_path, monkeypatch, capsys):
+    index = tmp_path / "regulations.json"
+    records = [{"name": "규정 A", "file_no": n, "section": f"제{n}편", "local_path": f"{n}.md"}
+               for n in (1, 2)]
+    index.write_text(json.dumps({"source_url": "https://example.invalid", "regulations": records}))
+    before = index.read_bytes()
+    monkeypatch.setattr(check_updates, "REGULATIONS_PATH", index)
+    monkeypatch.setattr(check_updates, "MIN_EXPECTED_REGULATIONS", 1)
+    monkeypatch.setattr(check_updates, "fetch_web_regulations", lambda url: {101: "규정 A"})
+    monkeypatch.setattr(sys, "argv", ["check_updates.py", "--json", "--update"])
+
+    for day in ("2026-12-14", "2026-12-21"):
+        check_updates.main()
+        report = json.loads(capsys.readouterr().out)
+        assert index.read_bytes() == before
+        assert report["changed"] == report["new"] == report["removed"] == []
+        file_update_issues.file_issues(report, day)
+        [created] = commands(gh, "create")
+        assert created[4] == "[규정 확인] 규정 A"
+        assert "**fileNo**: 101" in created[-1] and "미리보기" in created[-1]
+        if not gh["issues"]:
+            gh["issues"].append(open_issue(7, created[4], created[-1]))
+        file_update_issues.close_outdated(report, {"regulations": records})
+        assert closed(gh) == []
+
+
+def test_multiple_website_numbers_do_not_trigger_an_index_conflict(gh):
+    file_update_issues.file_issues(report_of(duplicate_titles={"규정 A": [101, 102]}), "2026-12-21")
+    assert gh["calls"] == []
+
+
+def test_new_conflicting_number_replaces_a_missing_one(gh):
+    title = "[규정 확인] 규정 A"
+    gh["issues"].append(open_issue(7, title, "- **fileNo**: 101"))
+    report = report_of(duplicate_titles={"규정 A": [102]})
+    file_update_issues.file_issues(report, "2026-12-21")
+    [created] = commands(gh, "create")
+    assert created[4] == title and "**fileNo**: 102" in created[-1]
+    file_update_issues.close_outdated(report, index_of(1, 2))
+    assert closed(gh) == ["7"]
 
 
 def test_newer_file_number_replaces_the_outdated_open_issue(gh):

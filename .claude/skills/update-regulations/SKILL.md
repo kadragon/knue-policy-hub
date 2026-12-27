@@ -53,6 +53,7 @@ gh issue list --label regulation-update --state open --limit 200 \
 - `[규정 변경]` → change (body: `이전 fileNo`, `새 fileNo`, `분류`)
 - `[신규 규정]` → new (body: `fileNo`)
 - `[규정 삭제]` → delete (body: `기존 fileNo`, `분류`)
+- `[규정 확인]` → skip and report for manual review. The listed fileNo could match multiple index entries. Leave the issue open and the files unchanged.
 
 삭제 → 변경 → 신규 순으로 처리(의존성 최소화).
 

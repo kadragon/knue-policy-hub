@@ -53,6 +53,9 @@ _KINDS = (
     _Kind("removed", "[규정 삭제]", "규정 삭제 감지", (
         ("규정명", "name"), ("분류", "section"), ("기존 fileNo", "file_no"),
     ), file_no_label="기존 fileNo", in_index=False),
+    _Kind("ambiguous", "[규정 확인]", "같은 이름의 규정이 인덱스에 여러 건 있습니다", (
+        ("규정명", "name"), ("fileNo", "file_no"),
+    ), file_no_label="fileNo", in_index=True),
 )
 
 _CURRENT_FILE_NO = re.compile(rf"\*\*(?:{'|'.join(k.file_no_label for k in _KINDS)})\*\*: *(\d+)")
@@ -61,7 +64,7 @@ _DELETION_PREFIXES = tuple(k.prefix for k in _KINDS if not k.in_index)
 
 
 def _by_required_work(report: dict) -> dict:
-    """Regroup the entries by the work left for the skill, which needs a Markdown file to act on."""
+    """Group changes for the update skill and unresolved matches for manual review."""
     return {
         "changed": [c for c in report["changed"] if c["local_path"]],
         "new": report["new"] + [
@@ -69,6 +72,11 @@ def _by_required_work(report: dict) -> dict:
             for c in report["changed"] if not c["local_path"]
         ],
         "removed": [r for r in report["removed"] if r["local_path"]],
+        # Only a single listed number means multiple missing index entries compete for it.
+        "ambiguous": [
+            {"name": name, "file_no": numbers[0]}
+            for name, numbers in report.get("duplicate_titles", {}).items() if len(numbers) == 1
+        ],
     }
 
 
@@ -80,6 +88,8 @@ def issues_for(report: dict, today: str) -> list[tuple[str, str]]:
         for entry in work[kind.key]:
             lines = [f"- **{label}**: {entry[field]}" for label, field in kind.fields]
             lines.append(f"- **감지일**: {today}")
+            if kind.key == "ambiguous":
+                lines.extend(["", "기존 항목을 모두 유지했습니다. 미리보기 본문과 각 항목의 분류를 대조해 주세요."])
             issues.append(
                 (f"{kind.prefix} {entry['name']}", "\n".join([f"## {kind.heading}", "", *lines]))
             )
