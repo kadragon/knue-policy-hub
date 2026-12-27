@@ -369,7 +369,8 @@ def test_list_markers_do_not_complete_an_unbalanced_article_title(marker):
     assert f"## {title}\n\n{body}" in result
 
 
-@pytest.mark.parametrize("reference", ["별표 1", "별지 12", "별표 1·2", "별표 1-2", "별표 1, 2", "가·나"])
+@pytest.mark.parametrize("reference", ["별표 1", "별지 12", "별표 1·2", "별표 1-2", "별표 1, 2", "가·나",
+                                        "별표 1, 별지 2", "별표 1 및 별표 2"])
 def test_nested_title_ending_in_attachment_number(reference):
     from reformat_regulation import reformat
 
@@ -387,3 +388,23 @@ def test_identical_articles_in_different_regulations_warn_the_reader(tmp_path):
     page = _compare(old, new, tmp_path)
     assert "두 파일의 규정명이 다릅니다" in page
     assert "규정 / 다른 규정" in page
+
+
+def test_multiple_attachments_keep_legacy_edits_under_their_own_number():
+    title = "제2조(대상(학생) 및 별표 1, 별지 2)"
+    legacy = _md("## 제1조(목적)\n시험", f"{title} ① 이전")
+    updated = legacy.replace("이전", "이후")
+    [change] = compare_articles.diff_articles(
+        compare_articles.parse_articles(legacy, "old"),
+        compare_articles.parse_articles(updated, "new"),
+    )
+    assert change.number == "제2조"
+
+
+def test_literal_pipe_does_not_merge_a_layout_table_into_the_previous_article():
+    old = _md("## 제1조(목적)\n시험", "| 제2조(선택) | A\\|B |\n|---|---|\n| 제3조(범위) | 내용 |")
+    new = _md("## 제1조(목적)\n시험", "## 제2조(선택)\nA|B\n## 제3조(범위)\n내용")
+    assert compare_articles.diff_articles(
+        compare_articles.parse_articles(old, "old"),
+        compare_articles.parse_articles(new, "new"),
+    ) == []

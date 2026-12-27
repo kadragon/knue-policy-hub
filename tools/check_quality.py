@@ -347,7 +347,7 @@ def _structure_problems(text: str, known: set[str]) -> list[tuple[int | None, st
     in_table = layout_table = False
     for i, line in enumerate(text.split("\n"), start=1):
         if line.startswith("|") and not in_table:
-            layout_table = bool(_LAYOUT_TABLE_RE.match(line.strip()))
+            layout_table = bool(_LAYOUT_TABLE_RE.match(line.strip().replace(r"\|", " ")))
         in_table = line.startswith("|")
         if line.startswith("#"):
             head = line.lstrip("#").strip()

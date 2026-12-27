@@ -42,7 +42,8 @@ _LIST_MARKER_END_RE = re.compile(r"(?:^|\s|(?<!\d)[.:;!?。：])(?:\d+|[가나�
 
 # A numbered reference directly continuing the inner title owns its closing parenthesis.
 _TITLE_REFERENCE_RE = re.compile(
-    r"\s*(?:(?:및|또는)\s+|[,·]\s*)?(?:별표|별지)\s*\d+(?:\s*[·,~-]\s*\d+)*\)"
+    r"\s*(?:(?:및|또는)\s+|[,·]\s*)?(?:별표|별지)\s*\d+"
+    r"(?:\s*(?:[·,~-]|및|또는)\s*(?:(?:별표|별지)\s*)?\d+)*\)"
 )
 
 # 제목 없이 삭제된 조: "제51조 <삭제> <2008. 3. 1.>", "제9조 삭제<2019. 8. 29.>".
@@ -138,13 +139,18 @@ def _drop_page_headers(lines: list[str], title: str) -> list[str]:
     return out
 
 
+def _table_cells(row: str) -> list[str]:
+    """Decode literal pipes only when turning a RAW table into plain text."""
+    return [cell.strip().replace(r"\|", "|") for cell in re.split(r"(?<!\\)\|", row)]
+
+
 def _layout_rows(table: list[str]) -> list[str]:
     """Return the text rows of an article layout table, or no rows for a content table."""
     if len(table) < 2 or not re.fullmatch(r"\|(?: *:?-+:? *\|){2}", table[1].strip()):
         return []
-    if any(not line.rstrip().endswith("|") for line in table):
+    if any(not re.search(r"(?<!\\)\|$", line.rstrip()) for line in table):
         return []
-    rows = [[cell.strip() for cell in ln.strip()[1:-1].split("|")] for ln in table[:1] + table[2:]]
+    rows = [_table_cells(ln.strip()[1:-1]) for ln in table[:1] + table[2:]]
     texts = [" ".join(cell for cell in row if cell) for row in rows]
     if (
         all(len(row) == 2 for row in rows)
@@ -199,7 +205,7 @@ def _table_row_as_history(line: str) -> str | None:
         return None
     if _TABLE_SEP_RE.match(line.replace(" ", "")):
         return None
-    cells = [c.strip() for c in line.strip("|").split("|") if c.strip()]
+    cells = [cell for cell in _table_cells(line) if cell]
     if not cells:
         return None
     text = re.sub(r"\s{2,}", " ", " ".join(cells))
