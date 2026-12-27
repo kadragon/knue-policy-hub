@@ -167,3 +167,18 @@ def test_revision_targets(cli, monkeypatch, capsys):
     monkeypatch.setattr(check_updates, "check_revisions", check)
     run("--check-revisions")
     assert f"개정일자 대조: {len(expected)}건 검사" in capsys.readouterr().out
+
+
+def test_interrupted_update_keeps_the_previous_index(cli, monkeypatch):
+    path, _, state, run = cli
+    state["web"][101] = state["web"].pop(1)
+    before = path.read_bytes()
+
+    def partial_write(data, stream, **kwargs):
+        stream.write('{"regulations": [')
+        raise OSError("disk full")
+
+    monkeypatch.setattr(json, "dump", partial_write)
+    with pytest.raises(OSError, match="disk full"):
+        run("--update")
+    assert path.read_bytes() == before

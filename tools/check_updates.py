@@ -14,6 +14,8 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
+from shutil import copymode
+from tempfile import TemporaryDirectory
 from typing import NamedTuple
 
 import httpx
@@ -52,9 +54,15 @@ def load_regulations() -> dict:
 
 
 def save_regulations(data: dict) -> None:
-    with open(REGULATIONS_PATH, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+    # Publish only a complete, closed file on the same filesystem as the index.
+    index = REGULATIONS_PATH.resolve()
+    with TemporaryDirectory(dir=index.parent) as tmp:
+        candidate = Path(tmp) / index.name
+        with candidate.open("w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        copymode(index, candidate)
+        candidate.replace(index)
 
 
 def fetch_web_regulations(source_url: str) -> dict[int, str]:
