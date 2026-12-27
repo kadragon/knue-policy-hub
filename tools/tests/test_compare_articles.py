@@ -366,3 +366,15 @@ def test_list_markers_do_not_complete_an_unbalanced_article_title(marker):
     assert version.articles["제2조"].text == f"(위원회(이하 위원회)\n① {body}"
     result = reformat(f"규정\n제1조(목적) 시험\n{title} {body}", "규정")
     assert f"## {title}\n\n{body}" in result
+
+
+@pytest.mark.parametrize("reference", ["별표 1", "별지 12", "별표 1·2", "별표 1-2", "별표 1, 2", "가·나"])
+def test_nested_title_ending_in_attachment_number(reference):
+    from reformat_regulation import reformat
+
+    title = f"(대상(학생) 및 {reference})"
+    result = reformat(f"규정\n제1조(목적) 시험\n제2조{title} 본문", "규정")
+    assert f"## 제2조{title}\n\n본문" in result
+
+    legacy = _md("## 제1조(목적)\n시험", f"제2조{title} ① 본문")
+    assert compare_articles.parse_articles(legacy, "old").articles["제2조"].text == f"{title}\n① 본문"
