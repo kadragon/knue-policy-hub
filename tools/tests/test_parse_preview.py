@@ -293,3 +293,9 @@ def test_navigation_timeout_uses_verified_hwp(parser_page, hwp_download, monkeyp
     markdown = parse_preview.parse_preview(1598)
     assert markdown.endswith("Last article\n")
     assert hwp_download["urls"] == [parse_preview.DOWNLOAD_URL.format(file_no=1598)]
+
+
+def test_space_aligned_table_keeps_literal_pipes_inside_cells():
+    assert parse_preview.convert_to_markdown(["등급  구분", "A|B  가"]) == (
+        "| 등급 | 구분 |\n|---|---|\n| A\\|B | 가 |\n"
+    )

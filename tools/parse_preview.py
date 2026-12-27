@@ -207,8 +207,7 @@ def _flush_table(buffer: list[list[str]], out: list[str]) -> None:
             out.append(" ".join(row))
         buffer.clear()
         return
-    normalized = [row + [""] * (cols - len(row)) for row in buffer]
-    header, *rest = normalized
+    header, *rest = [[cell.replace("|", r"\|") for cell in row] for row in buffer]
     _append_table([
         "| " + " | ".join(header) + " |",
         "|" + "|".join(["---"] * cols) + "|",
