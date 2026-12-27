@@ -207,7 +207,7 @@ def _check_json_integrity(regulations: list[dict]) -> None:
             continue
 
         path = ROOT / local_path
-        if not path.exists():
+        if not path.is_file():
             err(f"{local_path}: 파일 없음 (JSON 등록됐으나 md 미생성)")
 
     ok(f"{len(regulations)}개 엔트리 검사 완료")
@@ -248,7 +248,7 @@ def _check_all_markdown(regulations: list[dict], root: Path) -> None:
         if not reg.get("local_path"):
             continue
         path = root / reg["local_path"]
-        if not path.exists():
+        if not path.is_file():
             continue
         if _check_md_file(path, reg["name"], root, reg.get("official_name")):
             fail_count += 1
@@ -269,7 +269,7 @@ def _check_pr_files(
     print(f"\n[PR] {len(md_files)}개 파일 검사")
     fail_count = 0
     for path in md_files:
-        if not path.exists():
+        if not path.is_file():
             continue  # deleted file — skip
         if path not in path_to_name:
             err(f"{path.relative_to(root)}: regulations.json 미등록")

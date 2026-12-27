@@ -140,3 +140,11 @@ def test_index_only_pr_rejects_duplicate_or_non_integer_numbers(check_index, num
         check_index(file_no=number)
     assert error.value.code == 1
     assert "file_no" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("path", ["missing.md", "."])
+def test_index_only_pr_requires_a_regular_file(check_index, path, capsys):
+    with pytest.raises(SystemExit) as error:
+        check_index(local_path=path)
+    assert error.value.code == 1
+    assert "파일 없음" in capsys.readouterr().out
