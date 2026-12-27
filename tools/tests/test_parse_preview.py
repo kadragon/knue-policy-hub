@@ -12,13 +12,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import parse_preview  # noqa: E402
 
 
-@pytest.fixture
-def page():
+@pytest.fixture(scope="module")
+def browser():
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
-        page = browser.new_page()
-        yield page
+        yield browser
         browser.close()
+
+
+@pytest.fixture
+def page(browser):
+    page = browser.new_page()
+    yield page
+    page.close()
 
 
 def test_stalled_partial_viewer_fails(page, monkeypatch):
