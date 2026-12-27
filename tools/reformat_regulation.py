@@ -86,10 +86,13 @@ def _article_parts(line: str) -> tuple[str, str, str] | None:
             elif char == ")":
                 depth -= 1
                 if not depth:
-                    # A list marker can supply a missing title delimiter far into the body.
-                    if re.search(r"(?:^|\s)(?:\d+|[가나다라마바사아자차카타파하])\)$", body[:end]):
+                    # A standalone list marker can follow punctuation, but an attachment number
+                    # belongs to the title even when separated from its label by whitespace.
+                    suffix = body[:end]
+                    if (re.search(r"(?<!\w)(?:\d+|[가나다라마바사아자차카타파하])\)$", suffix)
+                            and not re.search(r"(?:별표|별지)\s+\d+\)$", suffix)):
                         break
-                    return number, title + body[:end], body[end:].strip()
+                    return number, title + suffix, body[end:].strip()
     return number, title, body.strip()
 
 
