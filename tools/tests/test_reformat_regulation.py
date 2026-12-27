@@ -308,7 +308,7 @@ def test_raw_cell_boundaries_are_consistent_across_table_formats():
         assert _flatten_separators(row) == "가 나"
 
 
-@pytest.mark.parametrize("body", ["같다.1) 첫째", "같다:가) 첫째"])
+@pytest.mark.parametrize("body", ["같다.1) 첫째", "같다:가) 첫째", "다음 별표 1) 첫째"])
 def test_punctuation_before_list_marker_keeps_body_intact(body):
     title = "제2조(위원회(이하 위원회)"
     result = reformat(f"{NAME}\n제1조(목적) 시험\n{title} {body}", NAME)

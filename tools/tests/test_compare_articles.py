@@ -368,7 +368,7 @@ def test_list_markers_do_not_complete_an_unbalanced_article_title(marker):
     assert f"## {title}\n\n{body}" in result
 
 
-@pytest.mark.parametrize("reference", ["별표 1", "별지 12"])
+@pytest.mark.parametrize("reference", ["별표 1", "별지 12", "별표 1·2", "별표 1-2", "별표 1, 2", "가·나"])
 def test_nested_title_ending_in_attachment_number(reference):
     from reformat_regulation import reformat
 

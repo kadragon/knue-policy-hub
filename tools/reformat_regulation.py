@@ -37,6 +37,14 @@ _ARTICLE_NO = r"제\d+조(?:의\s*\d+|\d+)?"
 # 조(條): 번호 뒤의 (제목) — "제7조 (수학의 허가)" 처럼 사이를 띄우기도 한다
 _ARTICLE_RE = re.compile(rf"^({_ARTICLE_NO})\s*(\([^)]+\))(.*)$")
 
+# Only sentence punctuation can introduce a list marker without a space.
+_LIST_MARKER_END_RE = re.compile(r"(?:^|\s|(?<!\d)[.:;!?。：])(?:\d+|[가나다라마바사아자차카타파하])\)$")
+
+# A numbered reference directly continuing the inner title owns its closing parenthesis.
+_TITLE_REFERENCE_RE = re.compile(
+    r"\s*(?:(?:및|또는)\s+|[,·]\s*)?(?:별표|별지)\s*\d+(?:\s*[·,~-]\s*\d+)*\)"
+)
+
 # 제목 없이 삭제된 조: "제51조 <삭제> <2008. 3. 1.>", "제9조 삭제<2019. 8. 29.>".
 # 뒤에 괄호 표기만 올 수 있다 — "제5조제1항제4호를 삭제한다." 는 본문이다.
 _DELETED_ARTICLE_RE = re.compile(
@@ -86,11 +94,8 @@ def _article_parts(line: str) -> tuple[str, str, str] | None:
             elif char == ")":
                 depth -= 1
                 if not depth:
-                    # A standalone list marker can follow punctuation, but an attachment number
-                    # belongs to the title even when separated from its label by whitespace.
                     suffix = body[:end]
-                    if (re.search(r"(?<!\w)(?:\d+|[가나다라마바사아자차카타파하])\)$", suffix)
-                            and not re.search(r"(?:별표|별지)\s+\d+\)$", suffix)):
+                    if _LIST_MARKER_END_RE.search(suffix) and not _TITLE_REFERENCE_RE.fullmatch(suffix):
                         break
                     return number, title + suffix, body[end:].strip()
     return number, title, body.strip()
