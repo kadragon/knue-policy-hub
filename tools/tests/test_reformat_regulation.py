@@ -286,3 +286,9 @@ def test_personal_data_split_over_two_lines_is_found(raw):
 ])
 def test_institution_address_and_blank_form_are_not_personal_data(line):
     assert personal_data_lines(line) == []
+
+
+@pytest.mark.parametrize("second", ["| 제3조(범위) | 둘 |", "|  |  |", "|---|---|\n| 제3조(범위) | 둘"])
+def test_pipe_lines_without_a_separator_are_not_unwrapped(second):
+    lines = f"| 제2조(예시) | 하나 |\n{second}"
+    assert lines in reformat(f"{NAME}\n제1조(목적) 시험\n{lines}\n", NAME)

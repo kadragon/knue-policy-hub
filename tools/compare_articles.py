@@ -74,7 +74,7 @@ def _comparison_lines(lines: list[str], headed: set[str]) -> Iterator[tuple[str,
     for table, group in groupby(lines, key=lambda line: line.strip().startswith("|")):
         block = list(group)
         rows = []
-        if table and len(block) >= 2 and re.fullmatch(r"\|[:| -]+\|", block[1].strip()):
+        if table:
             rows = _layout_rows(block)
             if any(_normalize_number(m[1]) in headed for row in rows if (m := _ARTICLE_HEAD_RE.match(row))):
                 rows = []
