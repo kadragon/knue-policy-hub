@@ -202,3 +202,20 @@ def test_unreadable_local_copy_does_not_abort_the_revision_batch(tmp_path, monke
     [failed] = unknown
     assert failed["file_no"] == 1 and "broken.md" in failed["error"]
     assert failed["site_date"] == "2026-12-21"
+
+
+def test_one_web_number_cannot_replace_two_missing_records(cli, capsys):
+    path, data, state, run = cli
+    data["regulations"][1].update(name="규정 1", section="제2편/제1장")
+    path.write_text(json.dumps(data), encoding="utf-8")
+    before = path.read_bytes()
+    del state["web"][1], state["web"][2]
+    state["web"].update({101: "규정 1", 102: "신규 규정"})
+    run("--json", "--update")
+    captured = capsys.readouterr()
+    report = json.loads(captured.out)
+    assert report["changed"] == report["removed"] == []
+    assert report["new"] == [{"name": "신규 규정", "file_no": 102}]
+    assert report["duplicate_titles"] == {"규정 1": [101]}
+    assert "규정 1" in captured.err and "101" in captured.err
+    assert path.read_bytes() == before
