@@ -341,3 +341,15 @@ def test_cli_unwritable_out_exits_nonzero(tmp_path, capsys):
     out = tmp_path / "missing-dir" / "diff.html"
     assert compare_articles.main([str(OLD), str(NEW), "--out", str(out)]) == 1
     assert "error:" in capsys.readouterr().err
+
+
+def test_regenerating_nested_article_titles_does_not_create_a_body_change():
+    from reformat_regulation import reformat
+
+    article = "제2조(대상(학생) 및 기간) ① 본문"
+    legacy = _md("## 제1조(목적)\n시험", article)
+    regenerated = reformat(f"규정\n제1조(목적) 시험\n{article}", "규정")
+    assert compare_articles.diff_articles(
+        compare_articles.parse_articles(legacy, "old"),
+        compare_articles.parse_articles(regenerated, "new"),
+    ) == []

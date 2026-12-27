@@ -22,6 +22,7 @@ from reformat_regulation import (
     _AMENDMENT_REST_RE,
     _APPENDIX_RE,
     _ARTICLE_NO,
+    _ARTICLE_RE,
     _CHAPTER_RE,
     _DELETED_ARTICLE_RE,
     _SECTION_RE,
@@ -31,7 +32,6 @@ from reformat_regulation import (
 _HEADER_RE = re.compile(r"^#{1,6}\s+(.*?)\s*$")
 # "제10조2(소위원회)" is an article of its own, neither 제10조 nor 제10조의2.
 _ARTICLE_HEAD_RE = re.compile(rf"^({_ARTICLE_NO})(?=[\s(<〈]|$)(.*)$")
-_LEGACY_ARTICLE_RE = re.compile(rf"^({_ARTICLE_NO})\s*(\((?:[^()]|\([^()]*\))+\))\s*(.*)$")
 _EXTRA_APPENDIX_RE = re.compile(r"^[\[<]?(?:붙임|별첨)")
 
 ADDED, DELETED, MODIFIED = "추가", "삭제", "수정"
@@ -142,7 +142,7 @@ def parse_articles(text: str, source: str) -> Version:
                 flush()
                 continue
             # A plain article needs a separate paragraph marker, not a citation like ①에.
-            article = _LEGACY_ARTICLE_RE.match(line)
+            article = _ARTICLE_RE.match(line)
             deleted = _DELETED_ARTICLE_RE.match(line)
             level = current[1] if current is not None else article_level
             if (article and _normalize_number(article[1]) not in headed

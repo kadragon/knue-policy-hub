@@ -35,7 +35,7 @@ _SECTION_RE = re.compile(r"^(제\d+절)\s+(.+)$")
 _ARTICLE_NO = r"제\d+조(?:의\s*\d+|\d+)?"
 
 # 조(條): 번호 뒤의 (제목) — "제7조 (수학의 허가)" 처럼 사이를 띄우기도 한다
-_ARTICLE_RE = re.compile(rf"^({_ARTICLE_NO})\s*\(([^)]+)\)(.*)")
+_ARTICLE_RE = re.compile(rf"^({_ARTICLE_NO})\s*(\((?:[^()]|\([^()]*\))+\))\s*(.*)$")
 
 # 제목 없이 삭제된 조: "제51조 <삭제> <2008. 3. 1.>", "제9조 삭제<2019. 8. 29.>".
 # 뒤에 괄호 표기만 올 수 있다 — "제5조제1항제4호를 삭제한다." 는 본문이다.
@@ -359,7 +359,7 @@ def reformat(raw: str, reg_name: str, source_name: str | None = None) -> str:
             art_title = m.group(2)
             art_body = m.group(3).strip()
             _push_blank(out)
-            out.append(f"{art_level} {art_id}({art_title})")
+            out.append(f"{art_level} {art_id}{art_title}")
             if art_body:
                 out.append("")
                 out.append(art_body)
