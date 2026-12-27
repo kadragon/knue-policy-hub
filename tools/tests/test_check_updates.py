@@ -35,3 +35,15 @@ def test_title_match_on_an_indexed_file_number_is_not_a_change(capsys):
     assert compare(stored, {1596: "교수회평의회 규정"}) == ([], [], [])
     warning = capsys.readouterr().err
     assert "1595" in warning and "1596" in warning
+
+
+def test_preview_dates_split_into_history_cells_match_the_converted_dates():
+    from check_updates import latest_date
+    from parse_preview import convert_to_markdown
+    from reformat_regulation import reformat
+
+    raw = convert_to_markdown([
+        "시험 규정", "제정 2023. 1. 1.",
+        "개정 2024.  2. 29.", "개정 2026. 12.  21.", "제1조(목적) 시험",
+    ])
+    assert latest_date(raw) == latest_date(reformat(raw, "시험 규정")) == "2026-12-21"

@@ -21,6 +21,8 @@ from typing import NamedTuple
 import httpx
 from bs4 import BeautifulSoup
 
+from reformat_regulation import _table_row_as_history
+
 REPO_ROOT = Path(__file__).parent.parent
 REGULATIONS_PATH = Path(__file__).parent / "regulations.json"
 MIN_EXPECTED_REGULATIONS = 85
@@ -189,6 +191,8 @@ def latest_date(text: str) -> str | None:
     없고 부칙에만 있는 규정이 있어, 헤더만 보면 최신 개정을 놓친다. 문서 전체
     최대 날짜는 그런 조판 차이에 영향받지 않는다.
     """
+    # RAW spacing can split a date across cells. Rejoin only recognized history rows.
+    text = "\n".join(_table_row_as_history(line.strip()) or line for line in text.splitlines())
     best: str | None = None
     for m in DATE_RE.finditer(text):
         year, month, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
