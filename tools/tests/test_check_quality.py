@@ -156,3 +156,11 @@ def test_index_only_pr_cannot_assign_one_document_to_two_entries(check_index, ca
         check_index(local_path="a.md")
     assert error.value.code == 1
     assert "a.md" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("field,value", [("domain", "기타"), ("audience", [])])
+def test_index_only_pr_still_checks_taxonomy(check_index, field, value, capsys):
+    with pytest.raises(SystemExit) as error:
+        check_index(**{field: value})
+    assert error.value.code == 1
+    assert field in capsys.readouterr().out

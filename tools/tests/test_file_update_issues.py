@@ -200,3 +200,18 @@ def test_gh_failure_stops_filing(gh, action, calls):
         file_update_issues.file_issues(REPORT, "2026-12-21")
     assert gh["calls"][-1][1:3] == action.split()
     assert len(gh["calls"]) == calls
+
+
+def test_return_to_an_older_open_issue_does_not_file_it_twice(gh):
+    title = "[신규 규정] 규정 B"
+    gh["issues"] = [open_issue(7, title, "- **fileNo**: 12"),
+                    closed_issue(9, title, "- **fileNo**: 13")]
+    file_update_issues.file_issues(report_of(new=REPORT["new"]), "2026-12-21")
+    assert not commands(gh, "create")
+
+
+def test_failed_closure_stops_the_weekly_job(gh):
+    gh["issues"] = [open_issue(7, "[신규 규정] 규정 B", "- **fileNo**: 12")]
+    gh["fail"] = "issue close"
+    with pytest.raises(subprocess.CalledProcessError):
+        file_update_issues.close_outdated(report_of(), index_of(13))

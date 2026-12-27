@@ -154,3 +154,14 @@ def test_rejected_push_opens_no_pull_request(repo, monkeypatch):
     with pytest.raises(subprocess.CalledProcessError):
         repo.weekly_run(monkeypatch, index_text(11))
     assert repo.pulls == []
+
+
+def test_same_file_numbers_keep_metadata_edits_from_main(repo, monkeypatch):
+    repo.weekly_run(monkeypatch, index_text(11))
+    current = json.loads(index_text(1, 3))
+    current["regulations"][0]["domain"] = "학사·교육과정"
+    repo.commit_to_main(json.dumps(current))
+    updated = json.loads(index_text(11))
+    updated["regulations"][0]["domain"] = "학사·교육과정"
+    repo.weekly_run(monkeypatch, json.dumps(updated))
+    assert json.loads(git(repo.remote, "show", f"{tool.BRANCH}:{tool.INDEX}")) == updated

@@ -72,15 +72,16 @@ def test_update_persists_changes_and_preserves_metadata(cli):
     path, data, state, run = cli
     del state["web"][1]
     del state["web"][2]
-    state["web"].update({101: "규정 1", 102: "신규 규정"})
+    state["web"].update({101: "규정 1", 102: "신규 규정", 103: state["web"].pop(3)})
     run("--update")
     saved = json.loads(path.read_text(encoding="utf-8"))
     by_number = {r["file_no"]: r for r in saved["regulations"]}
     assert by_number[101] == {**data["regulations"][0], "file_no": 101}
+    assert by_number[103] == {**data["regulations"][2], "file_no": 103}
     assert 1 not in by_number and 2 not in by_number
     # The quality check rejects an entry without tags and a file, and with it the index pull request.
     assert 102 not in by_number
-    assert [r for r in saved["regulations"] if r["file_no"] < 100] == data["regulations"][2:]
+    assert [r for r in saved["regulations"] if r["file_no"] < 100] == data["regulations"][3:]
     assert saved["source_url"] == data["source_url"]
     assert saved["last_checked"] != data["last_checked"]
     assert datetime.strptime(saved["last_checked"], "%Y-%m-%dT%H:%M:%SZ")
@@ -235,3 +236,32 @@ def test_failed_previews_do_not_produce_an_all_clear(cli, monkeypatch, capsys):
     output = capsys.readouterr().out
     assert "판정 불가" in output and "timeout" in output
     assert "본문 개정 없음" not in output
+
+
+def test_revision_retry_distinguishes_equal_newer_and_unavailable(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    import parse_preview
+
+    previews = {1: ["개정 2026. 1. 1."], 2: [None, "개정 2026. 2. 1."], 3: [None, None]}
+
+    def preview(number):
+        text = previews[number].pop(0)
+        if text is None:
+            raise TimeoutError("viewer stalled")
+        return text
+
+    monkeypatch.setattr(check_updates, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(check_updates, "ProcessPoolExecutor", ThreadPoolExecutor)
+    monkeypatch.setattr(parse_preview, "parse_preview", preview)
+    records = []
+    for number in previews:
+        name = f"규정 {number}"
+        path = tmp_path / f"{name}.md"
+        path.write_text("개정 2026. 1. 1.", encoding="utf-8")
+        records.append({"name": name, "file_no": number, "local_path": path.name})
+
+    revised, unknown = check_updates.check_revisions(records, workers=1)
+    assert [r["file_no"] for r in revised] == [2]
+    [failed] = unknown
+    assert failed["file_no"] == 3 and "viewer stalled" in failed["error"]
