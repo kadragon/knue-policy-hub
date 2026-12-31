@@ -191,10 +191,12 @@ def test_repeated_source_cell_loss_is_rejected():
 
 
 def test_converter_rejects_invalid_compound_file(tmp_path):
+    from olefile.olefile import NotOleFileError
+
     from hwp_fallback import convert
     source = tmp_path / "corrupt.hwp"
     source.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1broken")
-    with pytest.raises(Exception):
+    with pytest.raises(NotOleFileError):
         convert(source)
 
 
