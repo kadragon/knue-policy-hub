@@ -287,7 +287,10 @@ def render_html(
     )
 
 
-_CITATION_RE = re.compile(rf"「([^「」]+)」\s*({_ARTICLE_NO}(?:\s*(?:및|또는|,|·)\s*{_ARTICLE_NO})*)")
+_CITATION_RE = re.compile(
+    r"(「[^「」]+」|『[^『』]+』|｢[^｢｣]+｣)"
+    rf"\s*({_ARTICLE_NO}(?:\s*(?:및|또는|,|·)\s*{_ARTICLE_NO})*)"
+)
 
 
 def _title_key(title: str) -> str:
@@ -323,9 +326,18 @@ def citation_report(old: Version, new: Version) -> str:
         return "\n".join(report + ["검사할 삭제 조문 없음"])
 
     index = json.loads((ROOT / "tools/regulations.json").read_text(encoding="utf-8"))
+    compact = "".join(title.split())
+    indexed_titles = {_title_key(entry["name"]) for entry in index["regulations"]}
+    # When spacing distinguishes indexed names, keep exact matches only.
+    ambiguous_title = sum("".join(name.split()) == compact for name in indexed_titles) > 1
+
+    def matches_title(name: str) -> bool:
+        key = _title_key(name)
+        return key == title if ambiguous_title else "".join(key.split()) == compact
+
     for entry in index["regulations"]:
         path = entry.get("local_path")
-        if not path or _title_key(entry["name"]) == title:
+        if not path or matches_title(entry["name"]):
             continue
         source = ROOT / path
         if source.suffix.lower() != ".md" or _same_file(source, [Path(old.source), Path(new.source)]):
@@ -333,8 +345,8 @@ def citation_report(old: Version, new: Version) -> str:
         for lineno, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
             numbers = {
                 _normalize_number(num)
-                for name, group in _CITATION_RE.findall(line)
-                if _title_key(name) == title
+                for quoted, group in _CITATION_RE.findall(line)
+                if matches_title(quoted[1:-1])
                 for num in re.findall(_ARTICLE_NO, group)
             }
             for number in numbers & hits.keys():

@@ -456,3 +456,34 @@ def test_citation_stubs(tmp_path, monkeypatch):
         "제38조", "  other.md:2: 「가‧나」 제27조 및 제38조",
         "제51조", "  직접 인용 후보 없음",
     ]
+
+
+def _citation_hits(tmp_path, monkeypatch, title, number, lines, *other_titles):
+    monkeypatch.setattr(compare_articles, "ROOT", tmp_path)
+    (tmp_path / "tools").mkdir(exist_ok=True)
+    entries = [{"name": name} for name in (title, *other_titles)]
+    entries.append({"name": "지침", "local_path": "other.md"})
+    (tmp_path / "tools/regulations.json").write_text(json.dumps({"regulations": entries}), encoding="utf-8")
+    (tmp_path / "other.md").write_text("\n".join(lines), encoding="utf-8")
+    report = compare_articles.citation_report(
+        compare_articles.parse_articles(_md(f"### {number}(내용)", "### 제99조(기타)").replace("# 규정", f"# {title}"), "old"),
+        compare_articles.parse_articles(_md("### 제99조(기타)").replace("# 규정", f"# {title}"), "new"),
+    )
+    return report.splitlines()[2:]
+
+
+def test_citation_spacing(tmp_path, monkeypatch):
+    title = "한국교원대학교 대학원 학칙"
+    variant = "한국교원대학교대학원 학칙"
+    lines = [f"「{variant}」 제22조제4항", f"「{title}」 제22조", "「한국교원대학교대학원학칙」 제22조"]
+    args = tmp_path, monkeypatch, title, "제22조", lines
+    assert _citation_hits(*args) == [f"  other.md:{i}: {line}" for i, line in enumerate(lines, 1)]
+    assert _citation_hits(*args, variant) == [f"  other.md:2: {lines[1]}"]
+
+
+@pytest.mark.parametrize("left,right", ["『』", "｢｣"])
+def test_citation_quotes(tmp_path, monkeypatch, left, right):
+    title = "한국교원대학교 학칙"
+    quoted = f"{left}{title}{right}"
+    lines = [f"{quoted} 제88조", f"{quoted} 제88조의2", f"{left}다른 학칙{right} 제88조", f"{left}{title}」 제88조"]
+    assert _citation_hits(tmp_path, monkeypatch, title, "제88조", lines) == [f"  other.md:1: {lines[0]}"]
