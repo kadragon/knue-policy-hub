@@ -287,9 +287,10 @@ def render_html(
     )
 
 
+_CITED_ITEM = rf"{_ARTICLE_NO}(?:\s*부터\s*{_ARTICLE_NO}(?:\s*까지)?)?"
 _CITATION_RE = re.compile(
     r"(「[^「」]+」|『[^『』]+』|｢[^｢｣]+｣)"
-    rf"\s*({_ARTICLE_NO}(?:\s*(?:및|또는|,|·)\s*{_ARTICLE_NO})*)"
+    rf"\s*({_CITED_ITEM}(?:\s*(?:및|또는|[,·ㆍ‧])\s*{_CITED_ITEM})*)"
 )
 
 
@@ -299,7 +300,7 @@ def _title_key(title: str) -> str:
 
 def _is_stub(number: str, text: str) -> bool:
     # Some headings retain their title above a deletion-only body.
-    marker = re.sub(r"^\([^)]+\)\s*(?=[<〈]?\s*삭\s*제)", "", text)
+    marker = re.sub(r"^\([^)]+\)\s*(?=[<〈(]?\s*삭\s*제)", "", text)
     if marker.startswith("(") and not re.match(r"\(\s*삭\s*제\s*(?:[\d.\s]+)?\)", marker):
         return False
     return bool(_DELETED_ARTICLE_RE.fullmatch(number + " " + marker))
@@ -343,12 +344,16 @@ def citation_report(old: Version, new: Version) -> str:
         if source.suffix.lower() != ".md" or _same_file(source, [Path(old.source), Path(new.source)]):
             continue
         for lineno, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
-            numbers = {
-                _normalize_number(num)
-                for quoted, group in _CITATION_RE.findall(line)
-                if matches_title(quoted[1:-1])
-                for num in re.findall(_ARTICLE_NO, group)
-            }
+            numbers = set()
+            for quoted, group in _CITATION_RE.findall(line):
+                if not matches_title(quoted[1:-1]):
+                    continue
+                for item in re.findall(_CITED_ITEM, group):
+                    start, _, end = _normalize_number(item).partition("부터")
+                    numbers.add(start)
+                    if end:
+                        lower, upper = _sort_key(start), _sort_key(end.removesuffix("까지"))
+                        numbers.update(n for n in hits if lower <= _sort_key(n) <= upper)
             for number in numbers & hits.keys():
                 hits[number].append(f"  {path}:{lineno}: {line.strip()}")
     for number, references in hits.items():

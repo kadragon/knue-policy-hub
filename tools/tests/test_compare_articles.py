@@ -433,12 +433,14 @@ def test_deleted_citations(tmp_path, monkeypatch, capsys):
 
 
 def test_citation_stubs(tmp_path, monkeypatch):
-    old = _md("### 제5조의2(내용)", "### 제27조(내용)", "### 제28조(과목)", "### 제38조(전과)\n전과한다.", "### 제51조(내용)",
+    old = _md("### 제25조(보증인)\n내용", "### 제26조(기타)\n내용",
+              "### 제5조의2(내용)", "### 제27조(내용)", "### 제28조(과목)", "### 제38조(전과)\n전과한다.", "### 제51조(내용)",
               "### 제52조(삭제)", "### 제53조", "### 제53조", "### 제54조")
-    new = _md("### 제5조의2 삭제 <개정 2023. 9. 14.>", "### 제27조(삭제)",
+    new = _md("### 제25조(보증인)\n(삭제 2000. 3. 29.)", "### 제26조(기타)\n(삭제 2000. 3. 29.)\n내용",
+              "### 제5조의2 삭제 <개정 2023. 9. 14.>", "### 제27조(삭제)",
               "### 제28조(초과 신청 과목의 삭제)", "### 제38조(전과)\n<삭제 2019. 3. 1.>", "제51조 <삭제>", "### 제52조 삭제",
               "### 제54조", "### 제54조")
-    assert _rows(_compare(old, new, tmp_path)) == ["modified"] * 6
+    assert _rows(_compare(old, new, tmp_path)) == ["modified"] * 8
     monkeypatch.setattr(compare_articles, "ROOT", tmp_path)
     (tmp_path / "tools").mkdir()
     entries = [{"name": "가ㆍ나", "local_path": "self.md"}, {"name": "지침", "local_path": "other.md"}]
@@ -452,6 +454,7 @@ def test_citation_stubs(tmp_path, monkeypatch):
     assert report.splitlines()[1:] == [
         "미검사 (번호 중복): 제53조, 제54조",
         "제5조의2", "  other.md:1: 「가ㆍ나」제5조의2",
+        "제25조", "  직접 인용 후보 없음",
         "제27조", "  other.md:2: 「가‧나」 제27조 및 제38조",
         "제38조", "  other.md:2: 「가‧나」 제27조 및 제38조",
         "제51조", "  직접 인용 후보 없음",
@@ -487,3 +490,20 @@ def test_citation_quotes(tmp_path, monkeypatch, left, right):
     quoted = f"{left}{title}{right}"
     lines = [f"{quoted} 제88조", f"{quoted} 제88조의2", f"{left}다른 학칙{right} 제88조", f"{left}{title}」 제88조"]
     assert _citation_hits(tmp_path, monkeypatch, title, "제88조", lines) == [f"  other.md:1: {lines[0]}"]
+
+
+def test_citation_dots(tmp_path, monkeypatch):
+    lines = ["「규정」 제18조ㆍ제19조", "「규정」 제18조‧제19조"]
+    assert _citation_hits(tmp_path, monkeypatch, "규정", "제19조", lines) == [
+        f"  other.md:{i}: {line}" for i, line in enumerate(lines, 1)
+    ]
+
+
+def test_citation_ranges(tmp_path, monkeypatch):
+    lines = ["『규정』 제88조부터 제90조", "「규정」 제88조부터 제90조까지", "「규정」 제24조의2제1항부터 제3항까지"]
+    expected = [f"  other.md:{i}: {line}" for i, line in enumerate(lines[:2], 1)]
+    for number in ("제88조", "제89조", "제89조의2", "제90조"):
+        assert _citation_hits(tmp_path, monkeypatch, "규정", number, lines) == expected
+    for number in ("제87조", "제90조의2", "제3조"):
+        assert _citation_hits(tmp_path, monkeypatch, "규정", number, lines) == ["  직접 인용 후보 없음"]
+    assert _citation_hits(tmp_path, monkeypatch, "규정", "제24조의2", lines) == [f"  other.md:3: {lines[2]}"]
