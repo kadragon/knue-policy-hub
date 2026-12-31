@@ -432,11 +432,12 @@ def test_deleted_citations(tmp_path, monkeypatch, capsys):
     assert report.splitlines()[-2:] == ["제12조의2", f"  other.md:4: {hit}"]
 
 
-def test_citation_stubs(tmp_path, monkeypatch):
+@pytest.mark.parametrize("remaining", ["내용", "(단서 내용은 유지한다)"])
+def test_citation_stubs(tmp_path, monkeypatch, remaining):
     old = _md("### 제25조(보증인)\n내용", "### 제26조(기타)\n내용",
               "### 제5조의2(내용)", "### 제27조(내용)", "### 제28조(과목)", "### 제38조(전과)\n전과한다.", "### 제51조(내용)",
               "### 제52조(삭제)", "### 제53조", "### 제53조", "### 제54조")
-    new = _md("### 제25조(보증인)\n(삭제 2000. 3. 29.)", "### 제26조(기타)\n(삭제 2000. 3. 29.)\n내용",
+    new = _md("### 제25조(보증인)\n(삭제 2000. 3. 29.)", f"### 제26조(기타)\n(삭제 2000. 3. 29.)\n{remaining}",
               "### 제5조의2 삭제 <개정 2023. 9. 14.>", "### 제27조(삭제)",
               "### 제28조(초과 신청 과목의 삭제)", "### 제38조(전과)\n<삭제 2019. 3. 1.>", "제51조 <삭제>", "### 제52조 삭제",
               "### 제54조", "### 제54조")

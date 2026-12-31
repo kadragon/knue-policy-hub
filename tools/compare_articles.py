@@ -300,8 +300,11 @@ def _title_key(title: str) -> str:
 
 def _is_stub(number: str, text: str) -> bool:
     # Some headings retain their title above a deletion-only body.
-    marker = re.sub(r"^\([^)]+\)\s*(?=[<〈(]?\s*삭\s*제)", "", text)
-    if marker.startswith("(") and not re.match(r"\(\s*삭\s*제\s*(?:[\d.\s]+)?\)", marker):
+    parenthesized = r"\(\s*삭\s*제[\d.\s]*\)"
+    if re.fullmatch(rf"\([^)]+\)\s*{parenthesized}", text):
+        return True
+    marker = re.sub(r"^\([^)]+\)\s*(?=[<〈]?\s*삭\s*제)", "", text)
+    if marker.startswith("(") and not re.match(parenthesized, marker):
         return False
     return bool(_DELETED_ARTICLE_RE.fullmatch(number + " " + marker))
 
