@@ -414,9 +414,10 @@ def test_literal_pipe_does_not_merge_a_layout_table_into_the_previous_article():
 def test_deleted_citations(tmp_path, monkeypatch, capsys):
     old = tmp_path / "old.md"
     new = tmp_path / "new.md"
-    old.write_text(_md("### 제12조(대상)", "### 제12조의2(절차)"), encoding="utf-8")
-    new.write_text(_md("### 제12조(대상)"), encoding="utf-8")
     hit = "「규정」 제12조의2제1항에 따른다."
+    retained = f"### 제12조(대상)\n{hit}"
+    old.write_text(_md(retained, "### 제12조의2(절차)"), encoding="utf-8")
+    new.write_text(_md(retained), encoding="utf-8")
     (tmp_path / "other.md").write_text(
         f"# 지침\n「규정」 제12조\n「다른 규정」 제12조의2\n{hit}\n「규정」제12조의20\n",
         encoding="utf-8",
@@ -424,12 +425,16 @@ def test_deleted_citations(tmp_path, monkeypatch, capsys):
     (tmp_path / "unlisted.md").write_text(hit, encoding="utf-8")
     monkeypatch.setattr(compare_articles, "ROOT", tmp_path)
     (tmp_path / "tools").mkdir()
-    (tmp_path / "tools/regulations.json").write_text(
-        json.dumps({"regulations": [{"name": "지침", "local_path": "other.md"}]}), encoding="utf-8"
-    )
+    # Different index names ensure only file identity excludes the two inputs.
+    entries = [
+        {"name": "이전 규정", "local_path": "old.md"},
+        {"name": "이후 규정", "local_path": "new.md"},
+        {"name": "지침", "local_path": "other.md"},
+    ]
+    (tmp_path / "tools/regulations.json").write_text(json.dumps({"regulations": entries}), encoding="utf-8")
     assert compare_articles.main([str(old), str(new), "--check-citations"]) == 0
     report = capsys.readouterr().out
-    assert report.splitlines()[-2:] == ["제12조의2", f"  other.md:4: {hit}"]
+    assert report.splitlines()[1:] == ["제12조의2", f"  other.md:4: {hit}"]
 
 
 @pytest.mark.parametrize("remaining", ["내용", "(단서 내용은 유지한다)"])
@@ -498,6 +503,12 @@ def test_citation_dots(tmp_path, monkeypatch):
     assert _citation_hits(tmp_path, monkeypatch, "규정", "제19조", lines) == [
         f"  other.md:{i}: {line}" for i, line in enumerate(lines, 1)
     ]
+
+
+@pytest.mark.parametrize("separator", [" 또는 ", ", "])
+def test_citation_after_separator(tmp_path, monkeypatch, separator):
+    line = f"「규정」 제18조{separator}제19조"
+    assert _citation_hits(tmp_path, monkeypatch, "규정", "제19조", [line]) == [f"  other.md:1: {line}"]
 
 
 def test_citation_ranges(tmp_path, monkeypatch):
