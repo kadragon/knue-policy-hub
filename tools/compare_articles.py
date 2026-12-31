@@ -287,7 +287,7 @@ def render_html(
     )
 
 
-_CITATION_RE = re.compile(rf"「([^「」]+)」\s*({_ARTICLE_NO})")
+_CITATION_RE = re.compile(rf"「([^「」]+)」\s*({_ARTICLE_NO}(?:\s*(?:및|또는|,|·)\s*{_ARTICLE_NO})*)")
 
 
 def _title_key(title: str) -> str:
@@ -295,10 +295,11 @@ def _title_key(title: str) -> str:
 
 
 def _is_stub(number: str, text: str) -> bool:
-    # A title starting with 삭제 (e.g. 삭제 절차) can still be a live article.
-    if text.startswith("(") and not re.match(r"\(\s*삭\s*제\s*\)", text):
+    # Some headings retain their title above a deletion-only body.
+    marker = re.sub(r"^\([^)]+\)\s*(?=[<〈]?\s*삭\s*제)", "", text)
+    if marker.startswith("(") and not re.match(r"\(\s*삭\s*제\s*(?:[\d.\s]+)?\)", marker):
         return False
-    return bool(_DELETED_ARTICLE_RE.fullmatch(number + " " + text))
+    return bool(_DELETED_ARTICLE_RE.fullmatch(number + " " + marker))
 
 
 def citation_report(old: Version, new: Version) -> str:
@@ -330,8 +331,12 @@ def citation_report(old: Version, new: Version) -> str:
         if source.suffix.lower() != ".md" or _same_file(source, [Path(old.source), Path(new.source)]):
             continue
         for lineno, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
-            numbers = {_normalize_number(num) for name, num in _CITATION_RE.findall(line)
-                       if _title_key(name) == title}
+            numbers = {
+                _normalize_number(num)
+                for name, group in _CITATION_RE.findall(line)
+                if _title_key(name) == title
+                for num in re.findall(_ARTICLE_NO, group)
+            }
             for number in numbers & hits.keys():
                 hits[number].append(f"  {path}:{lineno}: {line.strip()}")
     for number, references in hits.items():

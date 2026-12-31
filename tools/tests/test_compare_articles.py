@@ -433,18 +433,18 @@ def test_deleted_citations(tmp_path, monkeypatch, capsys):
 
 
 def test_citation_stubs(tmp_path, monkeypatch):
-    old = _md("### 제5조의2(내용)", "### 제27조(내용)", "### 제28조(과목)", "### 제51조(내용)",
+    old = _md("### 제5조의2(내용)", "### 제27조(내용)", "### 제28조(과목)", "### 제38조(전과)\n전과한다.", "### 제51조(내용)",
               "### 제52조(삭제)", "### 제53조", "### 제53조", "### 제54조")
     new = _md("### 제5조의2 삭제 <개정 2023. 9. 14.>", "### 제27조(삭제)",
-              "### 제28조(초과 신청 과목의 삭제)", "제51조 <삭제>", "### 제52조 삭제",
+              "### 제28조(초과 신청 과목의 삭제)", "### 제38조(전과)\n<삭제 2019. 3. 1.>", "제51조 <삭제>", "### 제52조 삭제",
               "### 제54조", "### 제54조")
-    assert _rows(_compare(old, new, tmp_path)) == ["modified"] * 5
+    assert _rows(_compare(old, new, tmp_path)) == ["modified"] * 6
     monkeypatch.setattr(compare_articles, "ROOT", tmp_path)
     (tmp_path / "tools").mkdir()
     entries = [{"name": "가ㆍ나", "local_path": "self.md"}, {"name": "지침", "local_path": "other.md"}]
     (tmp_path / "tools/regulations.json").write_text(json.dumps({"regulations": entries}), encoding="utf-8")
     (tmp_path / "self.md").write_text("「가·나」제51조", encoding="utf-8")
-    (tmp_path / "other.md").write_text("「가ㆍ나」제5조의2\n「가‧나」 제27조", encoding="utf-8")
+    (tmp_path / "other.md").write_text("「가ㆍ나」제5조의2\n「가‧나」 제27조 및 제38조", encoding="utf-8")
     report = compare_articles.citation_report(
         compare_articles.parse_articles(old.replace("# 규정", "# 가·나"), "old"),
         compare_articles.parse_articles(new.replace("# 규정", "# 가·나"), "new"),
@@ -452,6 +452,7 @@ def test_citation_stubs(tmp_path, monkeypatch):
     assert report.splitlines()[1:] == [
         "미검사 (번호 중복): 제53조, 제54조",
         "제5조의2", "  other.md:1: 「가ㆍ나」제5조의2",
-        "제27조", "  other.md:2: 「가‧나」 제27조",
+        "제27조", "  other.md:2: 「가‧나」 제27조 및 제38조",
+        "제38조", "  other.md:2: 「가‧나」 제27조 및 제38조",
         "제51조", "  직접 인용 후보 없음",
     ]
