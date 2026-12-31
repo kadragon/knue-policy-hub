@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -408,3 +409,49 @@ def test_literal_pipe_does_not_merge_a_layout_table_into_the_previous_article():
         compare_articles.parse_articles(old, "old"),
         compare_articles.parse_articles(new, "new"),
     ) == []
+
+
+def test_deleted_citations(tmp_path, monkeypatch, capsys):
+    old = tmp_path / "old.md"
+    new = tmp_path / "new.md"
+    old.write_text(_md("### 제12조(대상)", "### 제12조의2(절차)"), encoding="utf-8")
+    new.write_text(_md("### 제12조(대상)"), encoding="utf-8")
+    hit = "「규정」 제12조의2제1항에 따른다."
+    (tmp_path / "other.md").write_text(
+        f"# 지침\n「규정」 제12조\n「다른 규정」 제12조의2\n{hit}\n「규정」제12조의20\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "unlisted.md").write_text(hit, encoding="utf-8")
+    monkeypatch.setattr(compare_articles, "ROOT", tmp_path)
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools/regulations.json").write_text(
+        json.dumps({"regulations": [{"name": "지침", "local_path": "other.md"}]}), encoding="utf-8"
+    )
+    assert compare_articles.main([str(old), str(new), "--check-citations"]) == 0
+    report = capsys.readouterr().out
+    assert report.splitlines()[-2:] == ["제12조의2", f"  other.md:4: {hit}"]
+
+
+def test_citation_stubs(tmp_path, monkeypatch):
+    old = _md("### 제5조의2(내용)", "### 제27조(내용)", "### 제28조(과목)", "### 제51조(내용)",
+              "### 제52조(삭제)", "### 제53조", "### 제53조", "### 제54조")
+    new = _md("### 제5조의2 삭제 <개정 2023. 9. 14.>", "### 제27조(삭제)",
+              "### 제28조(초과 신청 과목의 삭제)", "제51조 <삭제>", "### 제52조 삭제",
+              "### 제54조", "### 제54조")
+    assert _rows(_compare(old, new, tmp_path)) == ["modified"] * 5
+    monkeypatch.setattr(compare_articles, "ROOT", tmp_path)
+    (tmp_path / "tools").mkdir()
+    entries = [{"name": "가ㆍ나", "local_path": "self.md"}, {"name": "지침", "local_path": "other.md"}]
+    (tmp_path / "tools/regulations.json").write_text(json.dumps({"regulations": entries}), encoding="utf-8")
+    (tmp_path / "self.md").write_text("「가·나」제51조", encoding="utf-8")
+    (tmp_path / "other.md").write_text("「가ㆍ나」제5조의2\n「가‧나」 제27조", encoding="utf-8")
+    report = compare_articles.citation_report(
+        compare_articles.parse_articles(old.replace("# 규정", "# 가·나"), "old"),
+        compare_articles.parse_articles(new.replace("# 규정", "# 가·나"), "new"),
+    )
+    assert report.splitlines()[1:] == [
+        "미검사 (번호 중복): 제53조, 제54조",
+        "제5조의2", "  other.md:1: 「가ㆍ나」제5조의2",
+        "제27조", "  other.md:2: 「가‧나」 제27조",
+        "제51조", "  직접 인용 후보 없음",
+    ]

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import json
 import re
 import sys
 from collections.abc import Iterator
@@ -29,6 +30,7 @@ from reformat_regulation import (
     _layout_rows,
 )
 
+ROOT = Path(__file__).resolve().parents[1]
 _HEADER_RE = re.compile(r"^#{1,6}\s+(.*?)\s*$")
 # "제10조2(소위원회)" is an article of its own, neither 제10조 nor 제10조의2.
 _ARTICLE_HEAD_RE = re.compile(rf"^({_ARTICLE_NO})(?=[\s(<〈]|$)(.*)$")
@@ -285,9 +287,66 @@ def render_html(
     )
 
 
+_CITATION_RE = re.compile(rf"「([^「」]+)」\s*({_ARTICLE_NO})")
+
+
+def _title_key(title: str) -> str:
+    return title.replace("ㆍ", "·").replace("‧", "·")
+
+
+def _is_stub(number: str, text: str) -> bool:
+    # A title starting with 삭제 (e.g. 삭제 절차) can still be a live article.
+    if text.startswith("(") and not re.match(r"\(\s*삭\s*제\s*\)", text):
+        return False
+    return bool(_DELETED_ARTICLE_RE.fullmatch(number + " " + text))
+
+
+def citation_report(old: Version, new: Version) -> str:
+    """Find direct references in other indexed documents, once per number and line."""
+    if not old.title:
+        raise ValueError(f"{old.source}: missing H1 regulation title")
+    title = _title_key(old.title)
+    hits: dict[str, list[str]] = {}
+    for change in diff_articles(old, new):
+        if change.kind == DELETED or (
+            change.kind == MODIFIED and change.old and not _is_stub(change.number, change.old)
+            and _is_stub(change.number, change.new)
+        ):
+            hits[change.number] = []
+
+    report = [f"「{old.title}」 삭제 조문 인용 검토 후보 (직접 인용만 검색, 원문 확인 필요)"]
+    ambiguous = sorted(set(old.ambiguous + new.ambiguous), key=_sort_key)
+    if ambiguous:
+        report.append("미검사 (번호 중복): " + ", ".join(ambiguous))
+    if not hits:
+        return "\n".join(report + ["검사할 삭제 조문 없음"])
+
+    index = json.loads((ROOT / "tools/regulations.json").read_text(encoding="utf-8"))
+    for entry in index["regulations"]:
+        path = entry.get("local_path")
+        if not path or _title_key(entry["name"]) == title:
+            continue
+        source = ROOT / path
+        if source.suffix.lower() != ".md" or _same_file(source, [Path(old.source), Path(new.source)]):
+            continue
+        for lineno, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
+            numbers = {_normalize_number(num) for name, num in _CITATION_RE.findall(line)
+                       if _title_key(name) == title}
+            for number in numbers & hits.keys():
+                hits[number].append(f"  {path}:{lineno}: {line.strip()}")
+    for number, references in hits.items():
+        report.append(number)
+        report.extend(references or ["  직접 인용 후보 없음"])
+    return "\n".join(report)
+
+
+def _read_version(path: Path) -> Version:
+    return parse_articles(path.read_text(encoding="utf-8"), str(path))
+
+
 def compare_files(old_path: Path, new_path: Path, ignore_whitespace: bool = False) -> str:
-    old = parse_articles(old_path.read_text(encoding="utf-8"), str(old_path))
-    new = parse_articles(new_path.read_text(encoding="utf-8"), str(new_path))
+    old = _read_version(old_path)
+    new = _read_version(new_path)
     changes = diff_articles(old, new, ignore_whitespace)
     return render_html(changes, old, new, ignore_whitespace)
 
@@ -308,8 +367,17 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="ignore line-break and spacing differences inside an article when deciding what changed",
     )
+    parser.add_argument("--check-citations", action="store_true",
+                        help="print indexed references to deleted articles instead of HTML")
     args = parser.parse_args(argv)
+    if args.check_citations and (args.out or args.ignore_whitespace):
+        parser.error("--check-citations cannot be combined with HTML comparison options")
     try:
+        if args.check_citations:
+            old = _read_version(args.old)
+            new = _read_version(args.new)
+            print(citation_report(old, new))
+            return 0
         if args.out and _same_file(args.out, [args.old, args.new]):
             raise ValueError(f"--out {args.out} is one of the input files; refusing to overwrite it")
         page = compare_files(args.old, args.new, args.ignore_whitespace)

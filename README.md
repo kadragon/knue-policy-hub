@@ -49,6 +49,16 @@ python tools/check_quality.py
 uv run --project tools python tools/compare_articles.py old.md new.md --out diff.html
 ```
 
+삭제 조문을 인용한 다른 규정을 찾으려면 다음 명령을 실행하세요.
+
+```bash
+uv run --project tools python tools/compare_articles.py old.md new.md --check-citations
+```
+
+이전 판의 첫 제목(`# 규정명`)을 기준으로 `tools/regulations.json`에 등록된 다른 Markdown에서 `「규정명」 제12조의2`처럼 직접 인용한 줄을 찾습니다. 번호가 사라지거나 본문이 삭제 표시로 바뀐 조문별로 경로, 줄 번호, 원문 한 줄을 터미널에 표시합니다. 어느 한 판에서라도 번호가 중복되면 미검사로 표시합니다.
+
+규정명 안의 가운뎃점(·, ㆍ, ‧)과 닫는 괄호 뒤의 공백 차이는 허용합니다. 약칭, 명칭 변경, 줄을 넘는 인용이나 간접 인용은 놓칠 수 있습니다. 검토 후보는 원문과 대조하세요. 파일은 수정하지 않습니다.
+
 ## 📞 문의
 
 규정이나 업무지침에 관한 질문은 [GitHub 이슈](https://github.com/kadragon/knue-policy-hub/issues)에 남겨 주세요.
